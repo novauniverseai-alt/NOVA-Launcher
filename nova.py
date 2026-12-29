@@ -1,0 +1,516 @@
+import base64, ctypes, io, json, os, subprocess, threading, time, uuid
+from pathlib import Path
+
+import vault, sys
+import console
+import display
+import weblinks
+
+CATALOG = {
+    'spark': ('Искра', 60, 'Платформер'),
+    'coil': ('Мятная змейка', 0, 'Аркада'),
+    'prism': ('Призма', 30, 'Головоломка'),
+    'turbo': ('Turbo Road', 0, 'Гонки'),
+    'defender': ('Star Defender', 10, 'Космос'),
+    'neon': ('Neon Pong', 0, 'Спорт'),
+    'bricks': ('Brick Storm', 0, 'Аркада'),
+    'skyjump': ('Sky Jump', 0, 'Полёт'),
+    'arena': ('Pixel Warriors', 10, 'Арена'),
+    'spark2': ('Искра 2', 20, 'Платформер'),
+    'fusion': ('Слияние', 0, 'Головоломка'),
+    'mines': ('Minefield', 0, 'Логика'),
+    'cyber': ('Cyber Run', 0, 'Раннер'),
+}
+ALLOWANCE = 90
+
+
+def credits(owned):
+    return ALLOWANCE + 10*sum(v.get("best",0)>0 and k not in ("spark","prism","coil") for k,v in owned.items()) - sum(price for key, (_, price, _) in CATALOG.items() if key in owned)
+
+
+GAME_ENV = os.environ.copy()
+ROOT = Path(__file__).resolve().parent
+DATA = Path(os.getenv('LOCALAPPDATA', Path.home())) / 'NOVA'
+DEFAULT = dict(devices={},copies=5,uiSize=100,showFps=False,webApp=False,animated=True,slots={},mode='classic',scale='native',arcadeMode='inside',arcadeScale=100,full=True, motion='normal', color='#aa93ff', swap=False, dead=45, sort='recent', pad=True,
+               theme='galaxy',quality='standard',layout='row',sound=True,rumble=False,
+               idle=5,buttons={},center=[0,0],cursor=False,overlay=False,boot=True, fps=30)
+
+
+def artwork(path,wall=False):
+    from PIL import Image, ImageOps
+    with Image.open(path, formats=['PNG','JPEG','ICO','WEBP','BMP']) as im:
+        if im.width * im.height > 24000000:
+            raise ValueError('Выберите изображение до 24 мегапикселей')
+        im.thumbnail((1024,576) if wall else (360,360))
+        out = io.BytesIO()
+        ImageOps.exif_transpose(im).convert('RGBA').save(out, 'PNG')
+        return 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode()
+
+
+def identity(g):
+    if g.get('kind')=='web':
+        return 'web',g['url']
+    return 'exe',os.path.normcase(g['exe']),os.path.normcase(g.get('rom',''))
+
+
+def validate(g):
+    if g.get('kind')=='web':
+        return weblinks.card(g)
+    exe = Path(g['exe'].strip().strip('"'))
+    if not exe.is_absolute() or exe.suffix.lower() != '.exe' or not exe.is_file():
+        raise ValueError('Укажите полный путь к существующему .exe')
+    folder = Path(g['folder'].strip().strip('"') or exe.parent)
+    if not folder.is_absolute() or not folder.is_dir():
+        raise ValueError('Рабочая папка не найдена')
+    if not g['name'].strip():
+        raise ValueError('Введите название')
+    rom = g.get('rom','').strip().strip('"')
+    if rom and (not Path(rom).is_absolute() or not Path(rom).is_file()):
+        raise ValueError('Проверьте путь к файлу игры для эмулятора')
+    extra={k:str(g.get(k,''))[:512] for k in ('args','category','description','platform')}
+    return dict(**display.options(g),**extra,rom=rom,name=g['name'].strip()[:80], exe=str(exe), folder=str(folder))
+
+
+def command(game):
+    cmd=[game['exe']]
+    if os.name=='nt':
+        return (subprocess.list2cmdline(cmd)+' '+game.get('args','')+
+                (' '+subprocess.list2cmdline([game['rom']]) if game.get('rom') else '')).strip()
+    import shlex
+    return cmd+shlex.split(game.get('args',''))+([game['rom']] if game.get('rom') else [])
+
+
+def missing(g):
+    if g.get('kind')=='web':
+        return False
+    return not (Path(g['exe']).is_file() and Path(g['folder']).is_dir() and
+                (not g.get('rom') or Path(g['rom']).is_file()))
+
+
+class Library:
+    def __init__(self, directory):
+        directory.mkdir(parents=True, exist_ok=True)
+        self.path = directory / 'library.json'
+        self.state = dict(games=[], prefs=DEFAULT.copy())
+        if self.path.exists():
+            try:
+                self.state = json.loads(self.path.read_text('utf8'))
+            except (ValueError,UnicodeError):
+                self.state=json.loads(self.path.with_suffix('.bak').read_text('utf8'))
+                self.path.replace(directory/('damaged-'+uuid.uuid4().hex+'.json'))
+                self.path.write_text(json.dumps(self.state),'utf8')
+                (directory/'repair.log').write_text('Восстановлена предыдущая копия библиотеки','utf8')
+            original=directory/'library-before-0.13.json'
+            if 'uiSize' not in self.state.get('prefs',{}) and not original.exists():
+                import shutil
+                shutil.copyfile(self.path,original)
+            backup=directory/'library-before-0.9.json'
+            if 'player' not in self.state and not backup.exists():
+                import shutil
+                shutil.copyfile(self.path,backup)
+            self.state['prefs'] = {**DEFAULT, **self.state['prefs']}
+            assert isinstance(self.state['games'], list)
+        self.state.setdefault('player',dict(id='main',name='Игрок 1',avatar='✦'))
+        self.state.setdefault('others',[])
+        self.safe=os.getenv('NOVA_SAFE')=='1'
+        self.started=0
+        self.arcade=None
+        self.pads=[]
+        self.connected=False
+        self.scan_result=None
+        self.autorun=console.startup()
+        self.lock = threading.RLock()
+        self.current = None
+        self.images = {}
+
+    def _commit(self, **changes):
+        updated = {**self.state, **changes}
+        if 'others' not in changes:
+            before=self.state['games']+list(self.state.get('owned',{}).values())
+            after=updated['games']+list(updated.get('owned',{}).values())
+            delta=sum(g['seconds'] for g in after)-sum(g['seconds'] for g in before)
+            if delta>0 and len(before)==len(after):
+                day=time.strftime('%Y-%m-%d')
+                days=updated.get('days',{})
+                updated['days']={**days,day:days.get(day,0)+delta}
+        games=updated['games']+list(updated.get('owned',{}).values())
+        unlocked=set(updated.get('unlocked',[]))
+        count=sum(bool(g.get('last')) for g in games)
+        if count: unlocked.add('first')
+        if count>=5: unlocked.add('five')
+        if len(games)>=10: unlocked.add('ten')
+        if updated.get('designed'): unlocked.add('design')
+        if self.connected: unlocked.add('pad')
+        updated['unlocked']=sorted(unlocked)
+        tmp = self.path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(updated, ensure_ascii=False), 'utf8')
+        if self.path.exists():
+            import shutil
+            shutil.copyfile(self.path, self.path.with_suffix('.bak'))
+        tmp.replace(self.path)
+        self.state = updated
+
+    def _snapshot(self):
+        out={k:v for k,v in self.state.items() if k not in ('others','games')}
+        out['safe']=self.safe
+        out['modern']=sys.platform=='win32' and sys.getwindowsversion().major>=10
+        if self.safe:
+            out.update(prefs=dict(DEFAULT,quality='eco',motion='off',full=False,boot=False),photo='',background='',movie=False)
+        out['games']=[dict(g,missing=missing(g)) for g in self.state['games']]
+        owned=self.state.get('owned',{})
+        out['credits']=credits(owned)
+        out['leaders']={k:sorted([[p['player']['name'],p['owned'][k]['best']] for p in [self.state]+self.state['others'] if k in p.get('owned',{})], key=lambda a:-a[1])[:3] for k in CATALOG}
+        out['catalog']=[dict(id=key,name=name,price=price,genre=genre) for key,(name,price,genre) in CATALOG.items()]
+        for key,stats in owned.items():
+            if not stats.get('installed',True): continue
+            name,_,genre=CATALOG[key]
+            out['games'].append(dict(stats,id=key,name=name,builtin=True,platform='NOVA',category=genre,missing=False))
+        return dict(out,current=self.current,started=self.started,autorun=self.autorun,
+                    profiles=[x['player'] for x in self.state['others']],connected=self.connected)
+
+    def _profile(self,arg):
+        if self.current:
+            raise ValueError('Сначала закройте игру')
+        old={k:v for k,v in self.state.items() if k!='others'}
+        other=self.state['others']
+        if arg.get('id'):
+            new=next(x for x in other if x['player']['id']==arg['id'])
+            other=[x for x in other if x is not new]
+        else:
+            name=arg['name'].strip()[:24]
+            if not name:
+                raise ValueError('Введите имя')
+            player=dict(name=name,avatar=arg['avatar'][:4],id=uuid.uuid4().hex)
+            if arg.get('rename'):
+                self._commit(player=dict(player,id=old['player']['id']))
+                return
+            new=dict(player=player,prefs=DEFAULT.copy(),games=[dict(g,autoSave=False,saveDir='',fav=False,last=0,seconds=0,plays=0) for g in old['games']])
+        new=dict(new,prefs={**DEFAULT,**new['prefs']},others=other+[old])
+        toggle=old['prefs']['full']!=new['prefs']['full']
+        self._commit(**dict(dict(selected='',designed=False,unlocked=[],owned={},wish=[],days={},order=[],photo='',background='',movie=False),**new))
+        if toggle:
+            window.toggle_fullscreen()
+
+    def _import(self,path):
+        if Path(path).stat().st_size>50*1024**2:
+            raise ValueError('Файл больше 50 МБ')
+        entries=json.loads(Path(path).read_text('utf8'))['games']
+        games=self.state['games'].copy()
+        for g in entries:
+            clean=validate(g)
+            if any(identity(x)==identity(clean) for x in games):
+                continue
+            for key in ('image','wall'):
+                raw=g.get(key,'')
+                if raw:
+                    clean[key]=artwork(io.BytesIO(base64.b64decode(raw.split(',',1)[1],validate=True)),key=='wall')
+                else:
+                    clean[key]=''
+            games.append(dict(**clean,id=uuid.uuid4().hex,fav=bool(g.get('fav')),seconds=max(0,int(g.get('seconds',0))),last=0,review=True))
+        self._commit(games=games)
+
+
+    def _change(self, key, **changes):
+        self._commit(games=[{**g, **changes} if g['id']==key else g for g in self.state['games']])
+
+    def request(self, op, arg=None):
+        try:
+            if op=='webForm':
+                window.start_website()
+                return True
+            if op=='cancelForm':
+                window.stop_website()
+                return True
+            if op=='sensors':
+                return console.sensors()
+            if op=='monitor':
+                return console.monitor(self.path.parent)
+            if op=='pads':
+                return self.pads
+            if op=='volume':
+                console.volume(arg)
+                return True
+            if op=='scan':
+                path=window.pick('folder')
+                if not path:
+                    return None
+                self.scan_result=None
+                def worker():
+                    self.scan_result=console.scan(path)
+                threading.Thread(target=worker,daemon=True).start()
+                return True
+            if op=='results':
+                return self.scan_result
+            if op=='icon':
+                if Path(arg).suffix.lower()!='.exe' or not Path(arg).is_file():
+                    raise ValueError('Сначала выберите программу')
+                img=console.icon(arg)
+                self.images[img]=True
+                return img
+            if op == 'pick':
+                path = window.pick(arg)
+                if not path:
+                    return None
+                if arg in ('image','wall'):
+                    img = artwork(path,arg=='wall')
+                    self.images[img]=True
+                    return img
+                return path
+            with self.lock:
+                games = self.state['games']
+                if op=='discard':
+                    self.images.clear()
+                    return True
+                owned=self.state.get('owned',{})
+                if self.arcade and op not in ('finish','get','remember'):
+                    raise ValueError('Сначала завершите встроенную игру')
+                if op=='saves':
+                    if self.current:
+                        raise ValueError('Сначала закройте игру')
+                    g=next(g for g in games if g['id']==arg['id'] and g.get('kind')!='web')
+                    root=vault.slot(self.path.parent,self.state['player']['id'],g['id'])
+                    action=arg['action']
+                    if action=='select':
+                        path=window.pick('folder')
+                        if path:
+                            self._change(g['id'],saveDir=str(vault.source(path,self.path.parent)),autoSave=False)
+                    elif action=='auto':
+                        self._change(g['id'],autoSave=not g.get('autoSave'))
+                    elif action=='list':
+                        return vault.versions(root)
+                    else:
+                        src=vault.source(g['saveDir'],self.path.parent)
+                        if action=='snapshot':
+                            vault.snapshot(src,root,self.state['prefs']['copies'])
+                        elif action=='restore':
+                            vault.restore(src,root,arg['version'])
+                        elif action=='usb':
+                            path=window.pick('folder')
+                            if path:
+                                dst=vault.checked(Path(path))/('NOVA-'+self.state['player']['id'])/g['id']
+                                vault.separate(src,vault.checked(dst))
+                                vault.snapshot(src,dst,10000)
+                elif op=='themeFile':
+                    if arg in ('photo','background'):
+                        path=window.pick('image')
+                        if path:
+                            self._commit(**{arg:artwork(path,arg=='background')})
+                    elif arg=='clear':
+                        self._commit(photo='',background='',movie='')
+                    elif arg=='movie':
+                        path=window.pick('movie')
+                        if path:
+                            if Path(path).stat().st_size>8*1024**2 or Path(path).suffix.lower()!='.webm':
+                                raise ValueError('Выберите WebM до 8 МБ')
+                            dest=self.path.parent/(self.state['player']['id']+'.webm')
+                            dest.write_bytes(Path(path).read_bytes())
+                            self._commit(movie=True)
+                elif op=='movie':
+                    path=self.path.parent/(self.state['player']['id']+'.webm')
+                    if self.state.get('movie') and path.is_file() and path.stat().st_size<=8*1024**2:
+                        return 'data:video/webm;base64,'+base64.b64encode(path.read_bytes()).decode()
+                    return ''
+                elif op=='order':
+                    self._commit(order=arg,prefs=dict(self.state['prefs'],sort='manual'))
+                elif op=='check':
+                    return vault.verify(ROOT)
+                elif op=='install':
+                    path=window.pick('archive')
+                    return vault.unpack(path,ROOT.parent) if path else ''
+                elif op=='cache':
+                    window.page().profile().clearHttpCache()
+                    return 'Кэш интерфейса очищен'
+                elif op=='logs':
+                    return '\n'.join(p.read_text('utf8',errors='replace')[-1600:] for p in self.path.parent.glob('*.log')) or 'Ошибок нет'
+                elif op=='recover':
+                    if self.current:
+                        raise ValueError('Сначала закройте игру')
+                    prior=json.loads(self.path.with_suffix('.bak').read_text('utf8'))
+                    if not isinstance(prior['games'],list) or 'player' not in prior:
+                        raise ValueError('Некорректная копия')
+                    prior['prefs']={**DEFAULT,**prior['prefs']}
+                    self._commit(**dict(dict(selected='',designed=False,unlocked=[],owned={},wish=[],days={},order=[],photo='',background='',movie=False),**prior))
+                elif op=='wish' and arg in CATALOG:
+                    self._commit(wish=sorted(set(self.state.get('wish',[]))^{arg}))
+                elif op=='removeArcade' and arg in owned:
+                    self._commit(owned={**owned,arg:dict(owned[arg],installed=False)})
+                elif op=='buy':
+                    if arg not in CATALOG or self.current:
+                        raise ValueError('Игра недоступна')
+                    if arg not in owned:
+                        if credits(owned)<CATALOG[arg][1]:
+                            raise ValueError('Не хватает монет')
+                        record=dict(seconds=0,plays=0,best=0,fav=False,last=0)
+                        self._commit(owned={**owned,arg:record},selected=arg)
+                    else:
+                        self._commit(owned={**owned,arg:dict(owned[arg],installed=True)},selected=arg)
+                elif op=='begin':
+                    if arg not in owned or not owned[arg].get('installed',True) or self.current:
+                        raise ValueError('Сначала добавьте игру из магазина')
+                    self.arcade=(arg,time.monotonic())
+                    return True
+                elif op=='finish':
+                    if not self.arcade or arg['id']!=self.arcade[0]:
+                        raise ValueError('Нет активной игры')
+                    key,start=self.arcade
+                    prev=owned[key]
+                    elapsed=max(0,min(round(time.monotonic()-start),round(arg['time'])))
+                    record=dict(prev,seconds=prev['seconds']+elapsed,plays=prev['plays']+1,
+                                last=time.time(),best=max(prev['best'],int(arg['score'])))
+                    self._commit(owned={**owned,key:record},selected=key)
+                    self.arcade=None
+                elif op=='fav' and arg in owned:
+                    self._commit(owned={**owned,arg:dict(owned[arg],fav=not owned[arg]['fav'])})
+                elif op=='profile':
+                    self._profile(arg)
+                elif op=='remember':
+                    if arg and arg!=self.state.get('selected') and (arg in owned or any(g['id']==arg for g in games)):
+                        self._commit(selected=arg)
+                    return True
+                elif op=='export':
+                    dest=window.pick('export')
+                    if dest:
+                        if Path(dest).resolve() in (self.path.resolve(),self.path.with_suffix('.bak').resolve(),(self.path.parent/'library-before-0.9.json').resolve(),(self.path.parent/'library-before-0.13.json').resolve()):
+                            raise ValueError('Выберите другой файл')
+                        cards=[{k:v for k,v in g.items() if k not in ('saveDir','autoSave')} for g in games]
+                        Path(dest).write_text(json.dumps(dict(games=cards),ensure_ascii=False),'utf8')
+                    return bool(dest)
+                elif op=='import':
+                    path=window.pick('import')
+                    if path:
+                        self._import(path)
+                elif op=='startup':
+                    self.autorun=console.startup(bool(arg))
+                elif op=='power':
+                    if self.current:
+                        raise ValueError('Сначала закройте игру')
+                    console.power(window,arg)
+                elif op=='desktop':
+                    window.minimize()
+                elif op=='shot':
+                    console.screenshot(window,self.path.parent)
+                    return True
+                elif op == 'prefs':
+                    if self.safe:
+                        raise ValueError('Перезапустите NOVA в обычном режиме')
+                    prefs = {k:arg.get(k,DEFAULT[k]) for k in DEFAULT}
+                    if (prefs['mode'] not in display.MODES or prefs['scale'] not in display.SIZES[:-1]
+                            or prefs['arcadeMode'] not in ('above','inside') or prefs['arcadeScale'] not in (70,85,100)):
+                        raise ValueError('Неизвестный режим окна')
+                    toggle = prefs['full'] != self.state['prefs']['full']
+                    self._commit(prefs=prefs,designed=self.state.get('designed',False) or any(prefs[k]!=self.state['prefs'][k] for k in ('theme','color','layout')))
+                    if toggle:
+                        window.toggle_fullscreen()
+                elif op == 'save':
+                    values = validate(arg)
+                    old = next((g for g in games if g['id']==arg.get('id')), None)
+                    if arg.get('id') and not old:
+                        raise ValueError('Карточка уже удалена')
+                    if old and old.get('kind')!=values.get('kind'):
+                        raise ValueError('Для другого типа игры создайте новую карточку')
+                    if any(g!=old and identity(g)==identity(values) for g in games):
+                        raise ValueError('Эта игра уже есть в библиотеке')
+                    wall=arg.get('wall','')
+                    if wall and wall not in self.images and (not old or old.get('wall')!=wall):
+                        raise ValueError('Выберите фон заново')
+                    values.update(wall=wall,review=False)
+                    img = arg.get('image','')
+                    if not img and not old and values.get('kind')!='web' and os.name=='nt' and not arg.get('blank'):
+                        try:
+                            img=console.icon(values['exe'])
+                        except Exception:
+                            img=''
+                        self.images[img]=True
+                    if img and img not in self.images and (not old or old['image']!=img):
+                        raise ValueError('Выберите обложку заново')
+                    saved=old['id'] if old else uuid.uuid4().hex
+                    if old:
+                        self._change(saved, **values, image=img)
+                    else:
+                        self._commit(games=games+[dict(**values,image=img,id=saved,fav=False,seconds=0,last=0)],selected=saved)
+                    self.images.clear()
+                    return dict(self._snapshot(),saved=saved)
+                elif op in ('delete','fav','play'):
+                    game = next(g for g in games if g['id']==arg)
+                    if op=='fav':
+                        self._change(arg,fav=not game['fav'])
+                    elif op=='delete':
+                        if self.current==arg:
+                            raise ValueError('Сначала закройте игру')
+                        self._commit(games=[g for g in games if g!=game])
+                    else:
+                        if self.current:
+                            raise ValueError('Игра уже запущена')
+                        if game.get('review'):
+                            raise ValueError('Проверьте карточку через «Изменить» и сохраните её')
+                        v = validate(game)
+                        if v.get('kind')=='web':
+                            if self.state['prefs']['webApp'] and not self.safe and sys.platform=='win32' and sys.getwindowsversion().major>=10:
+                                self.webproc=console.edge(v['url'],self.path.parent/('Edge-'+self.state['player']['id']),GAME_ENV)
+                            else:
+                                window.open_web(v['url'])
+                            self._change(arg,last=time.time(),plays=game.get('plays',0)+1)
+                            return self._snapshot()
+                        proc = subprocess.Popen(command(v),executable=v['exe'],cwd=v['folder'],env=GAME_ENV)
+                        self.current = arg
+                        self.started=time.time()
+                        self.state['selected']=arg
+                        self._pid = proc.pid
+                        threading.Thread(target=self._wait,args=(game,proc),daemon=True).start()
+                        window.launch(proc.pid,display.options({ 'mode':'classic','size':'native'}) if self.safe else display.resolve(v,self.state['prefs']))
+                elif op=='detach' and self.current:
+                    window.detach()
+                    window.resume()
+                elif op=='close' and self.current:
+                    window.close_game(self._pid)
+                elif op=='resume' and self.current:
+                    window.resume()
+                elif op=='exit':
+                    window.close()
+                return self._snapshot()
+        except Exception as e:
+            return {'error':str(e) or 'Не удалось выполнить действие'}
+
+    def _wait(self,game,proc):
+        start = time.monotonic()
+        proc.wait()
+        with self.lock:
+            self.current = None
+            try:
+                if game.get('autoSave') and game.get('saveDir') and not self.safe:
+                    try:
+                        data=self.path.parent
+                        vault.snapshot(vault.source(game['saveDir'],data),vault.slot(data,self.state['player']['id'],game['id']),self.state['prefs']['copies'])
+                    except Exception as exc:
+                        (self.path.parent/'backup.log').write_text(str(exc),'utf8')
+                        window.evaluate_js("error('Не удалось скопировать сохранения. Проверьте журнал.')")
+                self._change(game['id'],last=time.time(),plays=game.get('plays',0)+1,seconds=game['seconds']+round(time.monotonic()-start))
+            finally:
+                window.restore()
+                window.evaluate_js('sessionEnded()')
+
+
+def run():
+    global window
+    from desktop import Application, Desktop
+    app = Application(['NOVA'])
+    api = Library(DATA)
+    html = (ROOT/'index.html').read_text('utf8')
+    for name in ['style.css','scene.js','app.js','arcade.js']:
+        html = html.replace('/*'+name+'*/',(ROOT/name).read_text('utf8'))
+    window = Desktop(api, html)
+    window.start()
+    app.exec_()
+
+
+if __name__=='__main__':
+    try:
+        mutex = ctypes.windll.kernel32.CreateMutexW(None,False,'Local\\NovaGameLibraryV1')
+        if ctypes.windll.kernel32.GetLastError()==183:
+            raise RuntimeError('NOVA уже открыта')
+        run()
+    except Exception as exc:
+        import traceback
+        DATA.mkdir(parents=True,exist_ok=True)
+        (DATA/'error.log').write_text(traceback.format_exc(),'utf8')
+        ctypes.windll.user32.MessageBoxW(None,str(exc)+'\n'+str(DATA/'error.log'),'NOVA',16)
