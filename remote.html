@@ -1,0 +1,30 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Пульт NOVA</title>
+<style>
+body{background:#12142b;color:white;text-align:center;font:18px sans-serif;margin:6vh auto;max-width:500px}
+main{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px;touch-action:none;user-select:none}
+input,button{border:none;border-radius:20px;background:#333657;color:white;padding:16px;font-size:22px}
+input{text-align:center}button{height:14vh}button:active{background:#7861cc}#ok{background:#bcafff;color:#12142b}
+</style>
+<h2>✦ NOVA</h2><input type="password" maxlength="8" placeholder="Код на экране" inputmode="numeric">
+<main><i></i><button id="up">↑</button><i></i><button id="left">←</button><button id="ok">A</button><button id="right">→</button><button id="back">B</button><button id="down">↓</button><button id="edit">X</button></main>
+<p>Введите код и нажмите стрелку</p>
+<script>
+const pin=document.querySelector('input'),statusLine=document.querySelector('p')
+let timer
+async function send(body){
+ if(pin.value.length!==8)return
+ try{
+  const r=await fetch('/',{method:'POST',headers:{'X-Nova':pin.value},body})
+  statusLine.textContent=r.ok?'Подключено':'Проверьте код и срок сеанса'
+  if(!r.ok)clearInterval(timer)
+ }catch(e){statusLine.textContent='Нет связи';clearInterval(timer)}
+}
+document.querySelectorAll('button').forEach(b=>{
+ b.onpointerdown=e=>{
+  b.setPointerCapture(e.pointerId);clearInterval(timer);send(b.id)
+  if(['left','right','up','down'].includes(b.id))timer=setInterval(()=>send(b.id),160)
+ }
+ b.onlostpointercapture=()=>{clearInterval(timer);send('reset')}
+})
+</script></html>

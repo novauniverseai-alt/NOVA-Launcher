@@ -25,7 +25,7 @@ async function call(op,arg=null){
  }catch(e){error(String(e))}finally{busy=false}
 }
 function closeDialog(){
- if(dialog.open&&dialog.querySelector('#exe')&&typeof request==='function'){
+ if(dialog.open&&(dialog.querySelector('#exe')||dialog.querySelector('.studio'))&&typeof request==='function'){
   if(dialog.dataset.waiting)request('cancelForm',null)
   delete dialog.dataset.waiting
   request('discard',null)
@@ -37,7 +37,10 @@ async function update(op,arg){
  if(!result)return
  let key=op==='save'?result.saved:items[index]?.id
  if(op==='save'||op==='profile'||op==='import'){favorites=false;filter='';query=''}
- if(op==='profile'){index=0;key=result.selected}
+ if(state&&op!=='profile'&&op!=='recover'&&result.player?.id===state.player.id){
+  announceBadges(state,result)
+ }
+ if(op==='profile'){musicPlayer.pause();musicPlayer.removeAttribute('src');musicTitle='';index=0;key=result.selected}
  if(!state)key=result.selected
  state=result;closeDialog();render(key)
 }
@@ -79,7 +82,7 @@ function render(key){
   if(!g)tile.innerHTML='<b>＋</b>Добавить игру'
   else{
    const cover=document.createElement(g.image?'img':'b')
-   if(g.image){cover.loading='lazy';if(!state.current||!document.hidden)cover.src=g.image}
+   if(g.image){if(g.shape&&g.shape!=='original'||g.zoom&&g.zoom!==100)tile.classList.add('masked');coverStyle(cover,g);cover.loading='lazy';if(!state.current||!document.hidden)cover.src=g.image}
    else if(g.kind==='web')cover.append(icon('globe'))
    else cover.textContent=Array.from(g.name)[0].toUpperCase()
    const caption=document.createElement('span')
@@ -109,13 +112,14 @@ function select(i){
  empty&&favorites?'Отметьте игру звёздочкой в библиотеке.':'Выберите файл .exe, укажите название и обложку.'
  detail(g)
  hero(g)
+ updateTimer()
  const info=$('#info');info.classList.remove('enter');void info.offsetWidth;info.classList.add('enter')
  const f=$('footer');f.textContent=''
  function hint(k,name,action){
   const b=button(name,()=>inputAction(action)),key=document.createElement('kbd');key.dataset.base=k;key.dataset.action=action;key.textContent=padHint(action,k);b.prepend(key);f.append(b)
  }
  hint('−','Меню','menu');hint('+','Настройки','settings')
- if(g){hint('Y',g.fav?'Убрать звезду':'В избранное','favorite');hint('X',g.builtin?'Магазин':'Изменить','edit')}
+ if(g){hint('Y',g.fav?'Убрать звезду':'В избранное','favorite');hint('X','Изменить','edit')}
  hint(state.prefs.swap?'A':'B',(favorites||filter||query)?'Назад':'Питание','back')
  hint(state.prefs.swap?'B':'A',state.current?'К игре':g?(g.missing||g.review?'Изменить':g.kind==='web'?'Открыть':'Играть'):noMatch()?'Все игры':'Добавить','ok')
 }
@@ -124,7 +128,7 @@ function confirmAction(title,msg,label,action){
  line(button('Отмена',closeDialog),button(label,action,'danger')).firstChild.focus()
 }
 function quit(){powerMenu()}
-function leave(){confirmAction('Выйти из NOVA?',state.current?'Игра останется открытой. Время текущего сеанса не сохранится.':'Библиотека и настройки сохранены.','Выйти',()=>call('exit'))}
+function leave(){confirmAction('Выйти из NOVA?',state.current?'Игра останется открытой. Учёт времени остановится.':'Библиотека и настройки сохранены.','Выйти',()=>call('exit'))}
 function gameMenu(){if(state?.current&&!dialog.open)activate()}
 function activate(){
  if(state.current){
@@ -139,7 +143,7 @@ function activate(){
  update('play',g.id)
 }
 function edit(g){
- if(g?.builtin)return Arcade.shop(g.id)
+ if(g?.builtin)return gameDesign(g)
  show(g?.id?'Изменить игру':'Добавить игру')
  let obj={name:'',exe:'',folder:'',image:'',...g},fields={}
  const localOnly=[]
@@ -176,7 +180,13 @@ function edit(g){
   if(key!=='name')localOnly.push(l,row)
   if(key!=='name')row.append(button('Обзор',async()=>{
    let path=await call('pick',key)
-   if(path){el.value=path;if(key==='exe')suggest()}
+   if(path){
+    el.value=path
+    if(key==='exe'){
+     suggest()
+     if(!obj.image&&!obj.blank)auto.click()
+    }
+   }
   }))
  }
  function suggest(){
@@ -185,24 +195,22 @@ function edit(g){
   if(!fields.name.value)fields.name.value=path.slice(pos+1).replace(/\.exe$/i,'')
  }
  fields.exe.onchange=suggest
- const preview=document.createElement('img')
- function picture(src){obj.image=src;preview.hidden=!src;preview.src=src||''}
- picture(obj.image)
- const images=line(preview,button('Выбрать обложку',async()=>{let img=await call('pick','image');if(img)picture(img)}),button('Из EXE',async()=>{let img=await call('icon',fields.exe.value);if(img)picture(img)}),button('Сброс',()=>{picture('');obj.blank=true}))
- windowOptions(obj)
- localOnly.push(images.children[2],dialog.querySelector('.windowOptions'))
+ const basic=[...dialog.children].slice(1)
+ const auto=design(obj,'',fields.exe)
+ const artwork=[...dialog.children].slice(1+basic.length)
+ const windowPanel=document.createElement('details');windowPanel.innerHTML='<summary>Окно игры и масштаб</summary>';dialog.append(windowPanel)
+ windowOptions(obj);windowPanel.append(dialog.querySelector('.windowOptions'))
+ localOnly.push(auto,windowPanel)
  const more=document.createElement('details')
- more.open=!!g?.rom||!!g?.review
+ more.open=!!g?.rom||!!g?.platform||!!g?.review
  more.innerHTML='<summary>Описание, фон и эмулятор</summary>'
  dialog.append(more)
- for(const [key,label] of Object.entries({category:'Коллекция',description:'Описание',args:'Аргументы запуска',platform:'Платформа (например, PS1)',rom:'Файл игры для эмулятора'})){
+ for(const [key,label] of Object.entries({category:'Коллекция',args:'Аргументы запуска',platform:'Платформа (например, PS1)',rom:'Файл игры для эмулятора'})){
   const el=document.createElement('input');el.placeholder=label;el.value=obj[key]||'';fields[key]=el
   const row=line(el);more.append(row)
   if(!['category','description'].includes(key))localOnly.push(row)
   if(key==='rom')row.append(button('Обзор',async()=>{let path=await call('pick','rom');if(path)el.value=path}))
  }
- const bg=button(obj.wall?'Заменить фон':'Выбрать фон',async()=>{let img=await call('pick','wall');if(img){obj.wall=img;bg.textContent='Фон выбран'}})
- more.append(line(bg,button('Убрать фон',()=>{obj.wall='';bg.textContent='Выбрать фон'})))
  function switchKind(web){
   keyboardOff()
   if(!web&&dialog.dataset.waiting){request('cancelForm',null);delete dialog.dataset.waiting;explain()}
@@ -211,7 +219,7 @@ function edit(g){
   block.hidden=!web
   site.classList.toggle('selected',web);local.classList.toggle('selected',!web)
   fields.name.placeholder=web?'Если пусто, используем домен':'Название игры'
-  more.firstChild.textContent=web?'Коллекция, описание и фон':'Описание, фон и эмулятор'
+  more.firstChild.textContent=web?'Коллекция':'Коллекция, аргументы и эмулятор'
   if(web)url.focus();else if(!switcher.hidden)local.focus()
  }
  function save(){
@@ -223,9 +231,23 @@ function edit(g){
  url.onkeydown=e=>{if(e.key==='Enter'){e.stopPropagation();fields.name.focus()}}
  switchKind(g?.kind==='web')
  if(g?.id&&g.kind!=='web')choice('Копии сохранений',()=>saves(g.id))
+ const groups=[basic,artwork,[...dialog.children].slice(1+basic.length+artwork.length)]
+ const panels=groups.map(children=>{
+  const section=document.createElement('div')
+  section.append(...children);dialog.append(section);return section
+ })
+ function switchPanel(i){
+  panels.forEach((el,k)=>{el.hidden=k!==i;strip.children[k].classList.toggle('selected',i===k)})
+  keyboardOff();dialog.scrollTop=0
+ }
+ dialog.className='editor'
+ const strip=line(...['Игра','Оформление','Параметры'].map((label,i)=>button(label,()=>switchPanel(i))))
+ strip.className='source-switch';dialog.firstChild.after(strip);switchPanel(0)
  let row=line(button('Отмена',closeDialog),button('Сохранить',save,'primary'))
  if(g?.id)row.prepend(button('Удалить',()=>confirmAction('Убрать игру?','Файлы на диске сохранятся.','Убрать из библиотеки',()=>update('delete',g.id)),'danger'))
+ row.className+=' stickyRow'
  if(!obj.kind)fields.exe.parentElement.querySelector('button').focus()
+ else url.focus()
  dialog.scrollTop=0
 }
 function websiteDraft(data){
@@ -278,7 +300,7 @@ function settings(){
  const rows=[...dialog.querySelectorAll('.line')]
  const tabs=line();tabs.className='tabs';dialog.firstChild.after(tabs)
  const launchNote=document.createElement('label')
- launchNote.textContent='Для конкретной игры откройте F2 → «Окно игры». Встраивание рассчитано на оконный режим. Возврат — Ctrl + Shift + F10.'
+ launchNote.textContent='Для конкретной игры откройте F2 → «Параметры». Встраивание рассчитано на оконный режим. Возврат — Ctrl + Shift + F10.'
  dialog.append(launchNote)
  function group(k){
   launchNote.hidden=k!==3
@@ -310,17 +332,16 @@ function inputAction(a){
   if(tabs&&tabs.contains(active)&&a==='down'){
    dialog.querySelector('.line:not([hidden]) button').focus();return
   }
+  if(a==='ok'&&active===dialog)return dialog.querySelector('input,button')?.focus()
   if(a==='ok')return active.tagName==='INPUT'?keyboard(active):active.click()
   if(!['left','right','up','down'].includes(a))return
   if(dialog.classList.contains('dashboard')&&['up','down'].includes(a)){
-   const rows=[...dialog.querySelectorAll('.line,dialog > button')]
-   const row=active.closest('.line')||active,idx=rows.indexOf(row)
-   if(idx>=0){
-    const target=rows[(idx+(a==='up'?-1:1)+rows.length)%rows.length]
-    const controls=target.querySelectorAll('input,button')
-    ;(controls[active===row.lastChild?1:0]||controls[0]||target).focus()
-    return
-   }
+   const cells=[...dialog.querySelectorAll('input,button')].filter(el=>el.offsetWidth)
+   const rows=[...new Set(cells.map(el=>el.offsetTop))].sort((x,y)=>x-y)
+   const y=rows[(rows.indexOf(active.offsetTop)+(a==='up'?-1:1)+rows.length)%rows.length]
+   const distance=el=>Math.abs(el.offsetLeft+el.offsetWidth/2-active.offsetLeft-active.offsetWidth/2)
+   cells.filter(el=>el.offsetTop===y).sort((x,y)=>distance(x)-distance(y))[0].focus()
+   return
   }
   const delta=['left','up'].includes(a)?-1:1
   if(active.cycle&&['left','right'].includes(a))return active.cycle(delta)
@@ -356,6 +377,7 @@ function inputAction(a){
 }
 document.onkeydown=e=>{
  if(Arcade.keys(e))return
+ if(e.key==='Delete'&&!dialog.open&&items[index]){e.preventDefault();removeGame(items[index]);return}
  if(e.key==='F5'){e.preventDefault();if(!dialog.open)Arcade.shop();return}
  if(wake()){e.preventDefault();return}
  if(keysPanel&&e.key==='Enter'){e.preventDefault();keyAction('ok');return}
@@ -377,7 +399,7 @@ tick();setInterval(tick,10000)
 for(const event of ['dragover','drop'])window.addEventListener(event,e=>e.preventDefault())
 let filter='',query='',keysPanel=null,rememberTimer,first=true,activity=Date.now(),audioCtx,frame=0
 const clockText=n=>new Date(Math.max(0,n)*1000).toISOString().slice(11,19)
-const duration=n=>Math.floor(n/3600)+' ч '+Math.floor(n%3600/60)+' мин'
+const duration=n=>n<60?Math.floor(n)+' с':(n>=3600?Math.floor(n/3600)+' ч ':'')+Math.floor(n%3600/60)+' мин'+(n<3600?' '+Math.floor(n%60)+' с':'')
 function note(text){
  const el=document.createElement('p');el.textContent=text;dialog.append(el);return el
 }
@@ -424,9 +446,11 @@ function collections(){
  choice('Назад',menu)
 }
 function emulators(){
- show('Эмуляторы')
+ show('Эмуляторы');dialog.className='systems'
  note('Укажите EXE установленного эмулятора и выберите файл игры в дополнительных полях. NOVA передаст путь после аргументов.')
  choice('Добавить',()=>edit({platform:'NES'}),'primary').focus()
+ choice('Импортировать каталог и обложки',romImport)
+ choice('Встроенный CHIP-8 · открыть в магазине',()=>Arcade.shop('chip8'))
  choice('Все платформы',()=>browse('rom'))
  for(const c of new Set(['NES','SNES','Mega Drive','PS1','PS2','PSP','Game Boy Advance','Nintendo 64',...state.games.map(g=>g.platform).filter(Boolean)])){
   const n=state.games.filter(g=>g.platform===c).length
@@ -457,7 +481,8 @@ function transfer(){
  choice('Импортировать',()=>confirmAction('Добавить карточки?','Используйте только доверенные файлы. Проверьте адреса и команды в карточках.','Выбрать JSON',()=>update('import')))
  choice('Назад',menu)
 }
-function profiles(){
+function profiles(){portrait()}
+function switchPlayer(){
  show('Кто играет?')
  const p=state.player
  choice(p.avatar+'   '+p.name+'   ✓',closeDialog,'primary').focus()
@@ -478,22 +503,24 @@ function player(rename){
 }
 function stats(){
  show('История и награды')
- const games=state.games.filter(g=>g.last).sort((a,b)=>b.last-a.last)
+ const games=state.games.filter(g=>g.last||g.id===state.timer).map(g=>({...g,seconds:live(g)})).sort((a,b)=>b.last-a.last)
  note(state.player.name+'   ·   '+duration(games.reduce((s,g)=>s+g.seconds,0))+'   ·   Игр запущено '+games.length)
  const day=new Date(),date=[day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-'),days=state.days||{}
- const xp=games.reduce((sum,g)=>sum+Math.floor(g.seconds/60)+(g.best||0),0)+(state.unlocked||[]).length*50
+ const xp=Math.floor(games.reduce((n,g)=>n+g.seconds,0)/60)+games.reduce((sum,g)=>sum+(g.best||0),0)+(state.unlocked||[]).length*50
  note('Уровень '+(1+Math.floor(xp/500))+'  ·  '+xp+' XP   ·   Сегодня '+duration(days[date]||0)+'  ·  Месяц '+duration(Object.keys(days).filter(k=>k.startsWith(date.slice(0,7))).reduce((s,k)=>s+days[k],0)))
+ note('Задание дня · 5 минут в играх   '+((days[date]||0)>=300?'✓   +5 ◆':duration(days[date]||0)+' / 5 мин'))
  note('Топ по времени  ·  '+games.slice().sort((a,b)=>b.seconds-a.seconds).slice(0,3).map(g=>g.name).join(' / '))
  const earned=state.unlocked||[]
  for(const [id,label,ok] of [['first','Первый запуск',games.length],['ten','Коллекционер · 10 игр',state.games.length>=10],['five','Исследователь · 5 игр',games.length>=5],['design','Дизайнер',state.designed],['pad','Консольщик',state.connected||padName]])line((ok||earned.includes(id)?'★   ':'☆   ')+label)
  choice('Назад',menu).focus()
- for(const g of games)note(g.name+' · '+(g.kind==='web'?'Сайт':duration(g.seconds))+' · '+new Date(g.last*1000).toLocaleDateString('ru'))
+ for(const g of games)note(g.name+' · '+duration(g.seconds)+' · '+(g.last?new Date(g.last*1000).toLocaleDateString('ru'):'Сейчас'))
 }
 function powerMenu(){
  show('Питание и выход')
  choice('Вернуться',closeDialog).focus()
  choice('Рабочий стол',()=>update('desktop'))
  choice('Закрыть NOVA',leave)
+ choice(sleepTimer?'Отменить таймер сна':'Таймер сна',sleepOptions)
  for(const [mode,title] of [['sleep','Сон'],['restart','Перезагрузка'],['off','Выключение компьютера']])choice(title,()=>update('power',mode))
 }
 function session(){
@@ -516,8 +543,11 @@ async function system(){
   if(r)report.textContent=[r.cpu+' · '+r.cores+' потоков',r.gpu,'Процессор  '+(r.load==null?'…':r.load+'%'),r.ram?'Память  '+r.used+' / '+r.ram+' ГБ':'', 'Свободно  '+r.free+' ГБ'+(r.free<2?'  ·  Мало места':'')].filter(Boolean).join('\n')
   setTimeout(sample,1500)
  }
+ if(state.timer&&!state.current)choice('Завершить веб-сеанс',()=>update('stopWeb'))
  choice('Автозапуск NOVA   ·   '+(state.autorun?'Вкл.':'Выкл.'),()=>confirmAction('Автозапуск',state.autorun?'Убрать NOVA из автозагрузки?':'Открывать NOVA при входе в Windows для текущего пользователя?',state.autorun?'Отключить':'Включить',()=>update('startup',!state.autorun)))
  choice('Снимок экрана через 1,2 с',()=>call('shot'))
+ choice('Галерея и музыка',()=>media())
+ choice('Пульт телефона',()=>phone())
  choice('Назад',state.current?activate:menu).focus()
  sample()
 }
@@ -741,6 +771,13 @@ setInterval(()=>{
 function appearance(p){
  document.body.style.fontSize='clamp('+14*p.uiSize/100+'px,'+1.32*p.uiSize/100+'vw,32px)'
  document.body.classList.toggle('animated',p.animated)
+ const brand=$('#brand')
+ brand.lastChild.textContent=state.brand||'NOVA'
+ brand.querySelector('svg').style.display=state.logo?'none':''
+ brand.style.backgroundImage=state.logo?'url('+state.logo+')':''
+ brand.classList.toggle('customLogo',!!state.logo)
+ $('#splash b').textContent=(state.logo?'':'✦ ')+(state.brand||'NOVA')
+ $('#splash b').style.backgroundImage=brand.style.backgroundImage
  const movie=$('#movie')
  movie.hidden=!state.movie||state.current!=null||p.quality==='eco'||p.motion==='off'
  if(movie.hidden){movie.pause();movie.removeAttribute('src')}
@@ -787,7 +824,7 @@ function detail(g){
  if(g){
   if(g.missing)$('p').textContent='Файл не найден · Измените путь через F2'
   else if(g.review)$('p').textContent='Проверьте команду запуска через F2'
-  else if(g.description)$('p').textContent=g.description+'   ·   '+duration(g.seconds)
+  else if(g.description)$('p').textContent=duration(g.seconds)+'   ·   '+g.description
  }
  clearTimeout(rememberTimer)
  if(g&&state.selected!==g.id&&!state.current)rememberTimer=setTimeout(()=>{
@@ -876,20 +913,21 @@ function hero(g){
   $('p').textContent=filtered?(favorites?'Нажмите Y на карточке игры, чтобы добавить её сюда.':'Сбросьте фильтр или попробуйте другой запрос.'):empty?'Добавьте игру с компьютера или по ссылке.':'Выберите файл EXE или укажите адрес сайта.'
  }else{
   $('small').textContent=[g.platform||'ПК',g.category,g.fav?'★ Избранное':''].filter(Boolean).join('   /   ')
-  if(g.kind==='web')$('p').textContent=g.review?'Проверьте ссылку через F2':g.domain+'   ·   '+(g.description||'Откроется в браузере')
-  else if(g.builtin)$('p').textContent='Рекорд · '+g.best+'     /     '+duration(g.seconds)
+  if(g.kind==='web')$('p').textContent=g.review?'Проверьте ссылку через F2':duration(g.seconds)+'   ·   '+g.domain+'   ·   '+(g.description||'Откроется в браузере')
+  else if(g.builtin)$('p').textContent=duration(g.seconds)+'   ·   '+(g.description||(g.id==='universe'?'Открыть веб-приложение':g.id==='chip8'?'Открыть программу .ch8':'Рекорд · '+g.best))
   else if(!g.missing&&!g.review&&g.last&&!g.description)$('p').textContent=duration(g.seconds)+'   ·   Последний запуск '+new Date(g.last*1000).toLocaleDateString('ru')
  }
- const play=state.current?'К игре':filtered?'Все игры':g?(g.review||g.missing?'Изменить':g.kind==='web'?'Открыть сайт':'Играть'):'Добавить игру'
+ const play=state.current?'К игре':filtered?'Все игры':g?(g.review||g.missing?'Изменить':g.kind==='web'?'Открыть сайт':['universe','chip8'].includes(g.id)?'Открыть':'Играть'):'Добавить игру'
  const primary=actionButton(play,activate,state.current?'play':filtered?'row':g?(g.review||g.missing?'pencil':g.kind==='web'?'globe':'play'):'add','primary')
  if(empty)primary.classList.add('pointed')
  actions.append(primary)
  if(g){
   const fav=actionButton('',()=>update('fav',g.id),'star',g.fav?'marked':'')
   fav.title=g.fav?'Убрать из избранного':'В избранное';fav.setAttribute('aria-label',fav.title)
-  const pencil=actionButton('',()=>edit(g),g.builtin?'bag':'pencil')
-  pencil.title=g.builtin?'Магазин':'Изменить игру';pencil.setAttribute('aria-label',pencil.title)
-  actions.append(fav,pencil)
+  const pencil=actionButton('',()=>edit(g),'pencil')
+  pencil.title='Изменить игру';pencil.setAttribute('aria-label',pencil.title)
+  const del=button('×',()=>removeGame(g),'remove15');del.title='Удалить из библиотеки';del.setAttribute('aria-label',del.title)
+  actions.append(fav,pencil,del)
  }else actions.append(actionButton(filtered?'Поиск':'Поиск в папке',filtered?quickSearch:scan,filtered?'search':'folder'))
  if(empty){
   const choices=[['Магазин',()=>Arcade.shop(),'bag'],['Эмуляторы',emulators,'pad'],['Геймпады',controls,'controls'],['Статистика',stats,'chart']]
@@ -948,6 +986,8 @@ function windowOptions(obj){
   area.append(row)
   return row
  }
+ obj.keys=obj.keys||'off'
+ picker('Геймпад 1 → клавиатура','keys',{off:'Выкл.',arrows:'Стрелки + пробел',wasd:'WASD + пробел'})
  picker('Запуск','mode',{inherit:'По умолчанию',...modeNames})
  picker('Размер','size',sizes)
  const aspect=picker('Сохранять пропорции','aspect',{true:'Да',false:'Нет'})
@@ -998,13 +1038,18 @@ function extras(){
  cycle('FPS в аркадах','showFps',[false,true])
  cycle('Количество копий','copies',[3,5,10,20])
  if(state.modern)cycle('Веб-игры в окне Edge','webApp',[false,true])
- else note('Сайты открываются системным браузером. Отдельное окно Edge доступно с Windows 10.')
+ else note('Сайты открываются в системном браузере.')
  choice('Применить',()=>update('prefs',p),'primary').focus()
+ const start=dialog.lastChild
  choice('Выбрать фото профиля',()=>update('themeFile','photo'))
  choice('Обои библиотеки',()=>update('themeFile','background'))
  choice('Видеофон · WebM до 8 МБ',()=>update('themeFile','movie'))
  choice('Сбросить фото и обои',()=>update('themeFile','clear'))
+ choice('Логотип и название',branding)
  choice('Порядок карточек',arrange)
+ const actions=document.createElement('div');actions.className='pairs15'
+ while(start.nextElementSibling)actions.append(start.nextElementSibling)
+ dialog.append(actions)
  choice('Назад',menu)
 }
 function arrange(){
@@ -1046,7 +1091,8 @@ async function saves(id){
  choice('Назад',()=>edit(g))
 }
 function health(){
- show('Обслуживание · 0.14'+(state.safe?' · Безопасный режим':''))
+ show('Обслуживание · 0.15'+(state.safe?' · Безопасный режим':''))
+ dialog.className='maintenance'
  const report=note('Безопасный запуск — Safe.cmd. Перед откатом восстановите библиотеку старой версии по инструкции в README.txt.')
  report.style.whiteSpace='pre-wrap';report.style.overflowWrap='anywhere'
  const read=async op=>{report.textContent='Подождите…';const r=await call(op);report.textContent=r||'Действие не выполнено'}
@@ -1060,7 +1106,7 @@ function health(){
   const weak=!m.ram||m.ram<=4||m.cores<=2
   confirmAction('Применить настройки?',weak?'Экономный режим, 30 кадров/с, без анимаций.':'Стандартная графика, 60 кадров/с, плавные переходы.','Применить',()=>update('prefs',{...state.prefs,quality:weak?'eco':'standard',fps:weak?30:60,motion:weak?'off':'normal'}))
  })
- choice('Тест геймпада',controls)
+ choice('Обновления с GitHub',()=>checkRelease())
  choice('Восстановить библиотеку',()=>confirmAction('Вернуть предыдущее состояние?','Заменит библиотеку и настройки всех профилей предыдущей копией.','Восстановить',()=>update('recover')))
  choice('Распаковать обновление из ZIP',()=>confirmAction('Установка рядом с NOVA','Используйте только доверенный архив. После проверки файлов закройте NOVA и откройте NOVA.cmd из новой папки.','Выбрать ZIP',async()=>{
   const result=await call('install')
@@ -1078,4 +1124,243 @@ function padPrefs(slot){
  }
  choice('Применить',()=>update('prefs',{...p,slots:{...slots,[slot]:v}}),'primary').focus()
  choice('Назад',controls)
+}
+
+function live(g){
+ return (g.seconds||0)+(g.id===state.timer?Math.max(0,Math.floor(Date.now()/1000-state.asOf)):0)
+}
+function updateTimer(){
+ const g=items[index]
+ if(!state)return
+ const web=$('#stopWeb')
+ web.hidden=!state.timer||!!state.current
+ const running=state.games.find(x=>x.id===state.timer)
+ if(!web.hidden&&running)web.textContent='■  Завершить · '+duration(live(running))
+ if(g&&g.id===state.timer)$('#info p').textContent='Время в игре · '+duration(live(g))+'   '+(g.description||'')
+}
+$('#stopWeb').onclick=()=>update('stopWeb')
+setInterval(updateTimer,1000)
+function coverStyle(img,g){
+ const z=Number(g.zoom||100),mask=g.shape||'original'
+ const shapes={star:'polygon(50% 0,62% 34%,99% 36%,70% 58%,80% 96%,50% 74%,20% 96%,30% 58%,1% 36%,38% 34%)',hex:'polygon(25% 3%,75% 3%,100% 50%,75% 97%,25% 97%,0 50%)',diamond:'polygon(50% 0,100% 50%,50% 100%,0 50%)'}
+ img.style.objectFit=g.fit||'contain'
+ img.style.clipPath=shapes[mask]||'none'
+ img.style.borderRadius=mask==='circle'?'50%':mask==='round'?(g.radius??22)+'%':'0'
+ img.style.width=(mask==='original'?z:z*11/15)+'%'
+ img.style.height=z+'%'
+ img.style.left=(100-parseFloat(img.style.width))/2+'%'
+ if(mask!=='original'){
+  img.style.setProperty('--icon-side',10.5*z/100+'vh')
+  img.classList.add('shaped')
+ }else img.classList.remove('shaped')
+ img.style.top=(100-z)/2+'%'
+}
+function design(obj,src,exe){
+ const panel=document.createElement('div');panel.className='studio'
+ const box=document.createElement('div');box.className='preview15'
+ const pic=document.createElement('img');box.append(pic)
+ const tools=document.createElement('div');panel.append(box,tools);dialog.append(panel)
+ function draw(){pic.src=obj.image||src||'';pic.hidden=!obj.image&&!src;coverStyle(pic,obj)}
+ function picture(value){obj.image=value;obj.blank=!value;draw()}
+ const browse=button('Из файла',async()=>{const v=await call('pick','image');if(v)picture(v)})
+ const auto=button('Из EXE',async()=>{const v=await call('icon',exe.value);if(v)picture(v)})
+ auto.hidden=!exe
+ tools.append(line(browse,auto,button('Сброс',()=>picture(''))))
+ function cycle(text,key,values,initial){
+  const b=button('',()=>b.cycle(1)),keys=Object.keys(values)
+  obj[key]=obj[key]??initial
+  b.cycle=d=>{
+   const v=keys[(keys.indexOf(String(obj[key]))+keys.length+d)%keys.length]
+   obj[key]=typeof initial==='number'?Number(v):v
+   if(key==='radius'&&d&&obj.shape!=='round'){
+    obj.fit='cover';tools.querySelector('[data-design=fit]').cycle(0)
+    obj.shape='round';tools.querySelector('button[data-design="shape"]').cycle(0)
+   }
+   if(d&&key==='shape'&&v!=='original'){
+    obj.fit='cover';tools.querySelector('[data-design=fit]').cycle(0)
+   }
+   b.dataset.design=key
+   b.textContent=text+' · '+values[v]
+   draw()
+  }
+  b.cycle(0);tools.append(b)
+ }
+ cycle('Маска','shape',{original:'Карточка',square:'Квадрат',circle:'Круг',round:'Скругление',star:'Звезда',hex:'Шестиугольник',diamond:'Ромб'},'original')
+ cycle('Размер','zoom',Object.fromEntries([35,50,60,70,80,90,100,110,125,150].map(x=>[x,x+'%'])),100)
+ cycle('Края','radius',Object.fromEntries([0,5,10,15,22,30,40,50].map(x=>[x,x+'%'])),22)
+ cycle('Подгонка','fit',{contain:'Целиком',cover:'Заполнить'},'contain')
+ const desc=document.createElement('input');desc.placeholder='Описание игры';desc.maxLength=512;desc.value=obj.description||''
+ desc.oninput=()=>obj.description=desc.value
+ line(desc)
+ const wall=button('',async()=>{const v=await call('pick','wall');if(v){obj.wall=v;wallPreview()}})
+ function wallPreview(){wall.textContent=obj.wall?'Заменить фон':'Выбрать фон';wall.style.backgroundImage=obj.wall?'linear-gradient(#10112888,#10112888),url('+obj.wall+')':'';wall.style.backgroundSize='cover'}
+ wallPreview();line(wall,button('Убрать фон',()=>{obj.wall='';wallPreview()}))
+ return auto
+}
+function removeGame(g){
+ confirmAction('Удалить «'+g.name+'»?','Карточка исчезнет из библиотеки. Файлы на диске останутся.'+(g.builtin?' Вернуть игру можно бесплатно через магазин.':''),'Удалить',()=>update(g.builtin?'removeArcade':'delete',g.id))
+}
+function gameDesign(g){
+ show('Оформление · '+g.name)
+ const obj={id:g.id,...(g.builtin?state.owned[g.id]:g)}
+ design(obj,g.builtin?Arcade.art(g.id):'')
+ if(g.builtin)choice('Открыть в магазине',()=>Arcade.shop(g.id))
+ else choice('Изменить параметры запуска',()=>edit(g))
+ line(button('Удалить',()=>removeGame(g),'danger'),button('Назад',closeDialog),button('Сохранить',()=>update('customize',obj),'primary')).lastChild.focus()
+}
+function branding(){
+ show('Логотип и название')
+ const name=document.createElement('input');name.maxLength=18;name.value=state.brand||'NOVA'
+ line(name)
+ const save=extra=>update('branding',{name:name.value,...extra})
+ choice('Сохранить название',()=>save({}),'primary')
+ choice('Выбрать логотип и сохранить',()=>save({choose:true}))
+ choice('Вернуть стандартный знак',()=>save({reset:true}))
+ choice('Назад',extras)
+ name.focus()
+}
+function portrait(){
+ const p=state.player
+ const top=state.games.filter(g=>g.last||g.plays||g.seconds||g.id===state.timer).sort((a,b)=>live(b)-live(a))
+ const total=top.reduce((sum,g)=>sum+live(g),0)
+ const badges=state.unlocked||[]
+ const xp=Math.floor(total/60)+badges.length*50+top.reduce((n,g)=>n+(g.best||0),0)
+ const level=Math.floor(xp/500)+1
+ const rank=['Новичок','Искатель','Пилот','Мастер','Чемпион','Легенда'][Math.min(5,Math.floor(Math.sqrt(xp/160)))]
+ show('Профиль игрока');dialog.className='portrait'
+ const banner=document.createElement('div');banner.className='passport'
+ banner.innerHTML='<b></b><div><h3></h3><strong></strong><span></span><div class="meter"><i></i></div></div>'
+ const avatar=banner.firstChild
+ if(state.photo)avatar.style.backgroundImage='url('+state.photo+')'
+ else avatar.textContent=p.avatar
+ if(state.background)banner.style.backgroundImage='linear-gradient(105deg,#16153bc9,#21153977),url('+state.background+')'
+ banner.querySelector('h3').textContent=p.name
+ banner.querySelector('strong').textContent='✦  '+(p.title||rank)
+ banner.querySelector('span').textContent='Уровень '+level+'   ·   '+xp+' XP   ·   '+duration(total)
+ banner.querySelector('i').style.width=xp%500/5+'%'
+ dialog.append(banner)
+ note(top.length?'Больше всего времени в играх':'Запусти игру, и здесь появится твой топ.')
+ top.slice(0,4).forEach((g,i)=>{
+  const r=document.createElement('div');r.className='podium'
+  const title=document.createElement('b'),time=document.createElement('span'),icon=document.createElement('div')
+  title.textContent=(i+1)+'   '+g.name;time.textContent=duration(live(g))
+  if(g.image)icon.style.backgroundImage='url('+g.image+')'
+  else icon.textContent=g.name[0]
+  r.style.setProperty('--progress',Math.round(live(g)/Math.max(1,live(top[0]))*100)+'%')
+  r.append(icon,title,time);dialog.append(r)
+ })
+ line(button('Достижения',stats),button('Титул',customTitle),button('Фото',()=>update('themeFile','photo')),button('Сменить игрока',switchPlayer,'primary')).firstChild.focus({preventScroll:true})
+ dialog.scrollTop=0
+}
+async function romImport(){
+ show('Каталог с диска или флешки');dialog.className='systems'
+ note('Выберите систему, затем EXE установленного эмулятора и папку своих игр. NOVA найдёт до 100 новых игр. Положите рядом с файлом игры одноимённую обложку PNG, JPG или WebP.')
+ for(const platform of ['NES','SNES','Mega Drive','PS1','PS2','PSP','Game Boy Advance','Game Boy','Nintendo 64']){
+  choice(platform,async()=>{
+   const result=await call('romCatalog',platform)
+   if(result){state=result;browse('sys:'+platform);error('Добавлено игр · '+result.added)}
+  })
+ }
+ choice('Назад',emulators);dialog.querySelector('button').focus()
+}
+
+const musicPlayer=new Audio()
+musicPlayer.loop=true
+let musicTitle=''
+async function media(offset=0){
+ show('Галерея и музыка')
+ const title=note(musicTitle||'Фоновая музыка · OGG или WAV до 16 МБ')
+ const toggle=button(musicPlayer.paused?'Включить':'Пауза',play)
+ async function play(){
+  if(!musicPlayer.src)return error('Сначала выберите трек')
+  try{
+   if(musicPlayer.paused)await musicPlayer.play()
+   else musicPlayer.pause()
+   toggle.textContent=musicPlayer.paused?'Продолжить':'Пауза'
+  }catch(e){error('Аудиофайл не поддерживается')}
+ }
+ line(button('Выбрать трек',async()=>{
+  const song=await call('music')
+  if(!song)return
+  musicPlayer.src=song.src;musicPlayer.volume=.35
+  musicTitle=title.textContent=song.name;await play()
+ }),toggle,button('Тише',()=>musicPlayer.volume=Math.max(0,musicPlayer.volume-.1)),button('Громче',()=>musicPlayer.volume=Math.min(1,musicPlayer.volume+.1))).firstChild.focus()
+ const shots=await call('gallery',offset)
+ if(!shots||!title.isConnected||!dialog.open)return
+ if(!shots.length)note('Здесь пока нет снимков.')
+ for(const shot of shots){
+  const b=choice(shot.name,()=>{
+   show(shot.name)
+   const img=new Image();img.src=shot.image;img.className='photoView'
+   dialog.append(img);choice('В галерею',()=>media(offset)).focus()
+  })
+  const img=new Image();img.src=shot.image;b.prepend(img)
+ }
+ line(button('К системе',system),...(offset?[button('Назад',()=>media(offset-4))]:[]),...(shots.length===4?[button('Далее',()=>media(offset+4))]:[]))
+}
+
+let remoteTimeout
+function remoteAction(key){
+ if(!state||busy||dialog.open||state.current||document.hidden)return
+ if(Arcade.active()){
+  Arcade.remote(key);return
+ }
+ if(key==='left'||key==='right')inputAction(key)
+ if(key==='ok'&&items[index]?.builtin&&!['universe','chip8'].includes(items[index].id))activate()
+}
+async function phone(start=false){
+ const status=await call('phone',start)
+ if(!status)return
+ show('Пульт телефона')
+ note('Только для доверенной домашней сети. Пульт работает 15 минут по HTTP без шифрования. Доступны выбор карточки и встроенные игры.')
+ if(status.address){
+  note('Откройте на телефоне http://'+status.address+'   ·   Код '+status.pin)
+  choice('К библиотеке',closeDialog,'primary').focus()
+  choice('Выключить пульт',()=>phone('stop'))
+ }else choice('Включить на 15 минут',()=>phone(true),'primary').focus()
+ choice('К системе',system)
+}
+function announceBadges(old,result){
+ const badges={first:'Первый запуск',ten:'Коллекционер',five:'Исследователь',design:'Дизайнер',pad:'Консольщик'}
+ const earned=(result.unlocked||[]).filter(k=>badges[k]&&!old.unlocked?.includes(k))
+ if(earned.length)setTimeout(()=>{if(!dialog.open&&!Arcade.active())error('★ '+earned.map(k=>badges[k]).join(' · '))},600)
+}
+function customTitle(){
+ show('Титул игрока')
+ note('Оставь поле пустым, чтобы титул менялся вместе с опытом.')
+ const field=document.createElement('input');field.maxLength=24;field.value=state.player.title||'';field.placeholder='Автоматически'
+ line(field)
+ line(button('Назад',portrait),button('Сохранить',()=>update('title',field.value),'primary'))
+ field.focus()
+}
+async function checkRelease(action='check'){
+ show('Обновления NOVA')
+ const label=note(action==='check'?'Проверяю выпуски на GitHub…':'Загрузка и проверка SHA-256…')
+ choice('Назад',health).focus()
+ let status=await call('release',action)
+ while(status?.waiting&&dialog.open&&label.isConnected){
+  await new Promise(resolve=>setTimeout(resolve,650))
+  status=await request('release','poll')
+ }
+ if(!status||!dialog.open||!label.isConnected)return
+ if(status.message){label.textContent=status.message;return}
+ label.textContent='Версия '+status.version+' будет установлена в отдельную папку. Старая версия останется на диске.'
+ choice('Загрузить и распаковать',()=>checkRelease('download'),'primary')
+}
+let sleepTimer
+function sleepOptions(){
+ if(sleepTimer){clearTimeout(sleepTimer);sleepTimer=null;return powerMenu()}
+ show('Таймер сна')
+ note('По окончании таймера Windows запросит подтверждение. Во время игры NOVA дождётся возврата в библиотеку.')
+ function prompt(){
+  if(dialog.open||state.current||state.timer||document.hidden||Arcade.active()||busy){
+   sleepTimer=setTimeout(prompt,5000);return
+  }
+  sleepTimer=null
+  update('power','sleep')
+ }
+ for(const minutes of [15,30,60,90])choice(minutes+' мин',()=>{
+  sleepTimer=setTimeout(prompt,minutes*60000);closeDialog();error('Таймер сна · '+minutes+' мин')
+ })
+ choice('Назад',powerMenu).focus()
 }

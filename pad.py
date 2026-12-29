@@ -122,121 +122,155 @@ def listen(win,api):
     next_scan=report=0
     previous=None
     held=['','']
-    while not stop.wait(.024 if pads else .4):
-        now=time.monotonic()
-        s.SDL_PumpEvents()
-        s.SDL_FlushEvents(0,65535)
-        if now>next_scan:
-            next_scan=now+.8
-            for key,p in list(pads.items()):
-                if not s.SDL_JoystickGetAttached(p['joy']):
-                    close_pad(s,p)
-                    del pads[key]
-            for i in range(s.SDL_NumJoysticks()):
-                key=s.SDL_JoystickGetDeviceInstanceID(i)
-                if key<0 or key in pads:
+    injected=set()
+    def send_keys(wanted):
+        for key in injected-wanted:
+            u.keybd_event(key,u.MapVirtualKeyW(key,0),2+int(37<=key<=40),0)
+        for key in wanted-injected:
+            u.keybd_event(key,u.MapVirtualKeyW(key,0),int(37<=key<=40),0)
+        injected.clear()
+        injected.update(wanted)
+    try:
+        while not stop.wait(.024 if pads else .4):
+            now=time.monotonic()
+            s.SDL_PumpEvents()
+            s.SDL_FlushEvents(0,65535)
+            if now>next_scan:
+                next_scan=now+.8
+                for key,p in list(pads.items()):
+                    if not s.SDL_JoystickGetAttached(p['joy']):
+                        close_pad(s,p)
+                        del pads[key]
+                for i in range(s.SDL_NumJoysticks()):
+                    key=s.SDL_JoystickGetDeviceInstanceID(i)
+                    if key<0 or key in pads:
+                        continue
+                    p=open_pad(s,i)
+                    if p:
+                        pads[key]=p
+                api.connected=bool(pads)
+            prefs=api.state['prefs']
+            pid=w.DWORD()
+            u.GetWindowThreadProcessId(w.HWND(u.GetForegroundWindow()),c.byref(pid))
+            active=pid.value==os.getpid()
+            status=[]
+            directions=['','']
+            duo=bool(api.arcade and api.arcade[0] in ('arena','neon','tanks','football'))
+            browser=getattr(api,'webproc',None)
+            web=browser and browser.pid==pid.value and browser.poll() is None
+            wanted=set()
+            mode=None
+            if api.current and not api.safe and pid.value==api._pid:
+                mode=next((g.get('keys') for g in api.state['games'] if g['id']==api.current),None)
+            index=-1
+            for instance,p in pads.items():
+                config=prefs['devices'].get(p['model'],{})
+                layout=config.get('layout',p['kind'])
+                ready=bool(p['ptr'] or config.get('raw'))
+                if ready:
+                    index+=1
+                slot=prefs.get('slots',{}).get(str(index),{})
+                ptr=p['ptr']
+                keys,axes,raw=read_pad(s,p,dict(config,dead=slot.get('dead',prefs['dead'])))
+                pressed,p['keys']=keys-p['keys'],keys
+                mapping=mapping_for(layout,prefs,config)
+                if now>=report:
+                    status.append(dict(name=p['name'],keys=sorted(keys),axes=axes,layout=layout,kind=p['kind'],
+                                       raw=raw,model=p['model'],instance=instance,slot=index if ready else None,
+                                       mapping=mapping,battery=s.SDL_JoystickCurrentPowerLevel(p['joy'])))
+                if not ready or not prefs['pad']:
                     continue
-                p=open_pad(s,i)
-                if p:
-                    pads[key]=p
-            api.connected=bool(pads)
-        prefs=api.state['prefs']
-        pid=w.DWORD()
-        u.GetWindowThreadProcessId(w.HWND(u.GetForegroundWindow()),c.byref(pid))
-        active=pid.value==os.getpid()
-        status=[]
-        directions=['','']
-        duo=bool(api.arcade and api.arcade[0] in ('arena','neon'))
-        browser=getattr(api,'webproc',None)
-        web=browser and browser.pid==pid.value and browser.poll() is None
-        index=-1
-        for instance,p in pads.items():
-            config=prefs['devices'].get(p['model'],{})
-            layout=config.get('layout',p['kind'])
-            ready=bool(p['ptr'] or config.get('raw'))
-            if ready:
-                index+=1
-            slot=prefs.get('slots',{}).get(str(index),{})
-            ptr=p['ptr']
-            keys,axes,raw=read_pad(s,p,dict(config,dead=slot.get('dead',prefs['dead'])))
-            pressed,p['keys']=keys-p['keys'],keys
-            mapping=mapping_for(layout,prefs,config)
-            if now>=report:
-                status.append(dict(name=p['name'],keys=sorted(keys),axes=axes,layout=layout,kind=p['kind'],
-                                   raw=raw,model=p['model'],instance=instance,slot=index if ready else None,
-                                   mapping=mapping,battery=s.SDL_JoystickCurrentPowerLevel(p['joy'])))
-            if not ready or not prefs['pad']:
-                continue
-            if 5 in pressed and (api.current or web):
-                win.restore()
-                if api.current:
-                    win.evaluate_js('gameMenu()')
-                continue
-            if web:
-                dx,dy=[int(v/2600) if abs(v)>8500 else 0 for v in axes[2:4]]
-                if dx or dy:
-                    u.mouse_event(1,dx,dy,0,0)
-                if any(mapping[k]=='ok' for k in pressed):
-                    u.mouse_event(2,0,0,0,0)
-                    u.mouse_event(4,0,0,0,0)
-                for k in pressed:
-                    combo={'back':[0xa6],'favorite':[0x74],'edit':[0x7a],'prev':[17,189],'next':[17,187]}.get(mapping[k],[])
-                    if combo:
-                        for code in combo:
-                            u.keybd_event(code,0,0,0)
-                        for code in reversed(combo):
-                            u.keybd_event(code,0,2,0)
-                continue
-            if {4,6}<=keys:
-                p['combo']=p['combo'] or now
-                if api.current and now-p['combo']>1:
+                if 5 in pressed and (api.current or web):
                     win.restore()
-                    win.evaluate_js('gameMenu()')
-                    p['combo']=now+3600
-                continue
-            p['combo']=0
-            if not active or win.host_active:
-                continue
-            action=next((mapping[k] for k in sorted(pressed) if mapping[k]),'')
-            center=config.get('center',prefs['center'] if index==0 else [0,0])
-            x,y=[axes[i]-center[i] for i in (0,1)] if ptr else (0,0)
-            d=next((mapping[k] for k in sorted(keys) if mapping[k] in ('left','right','up','down')),'')
-            if not d and max(abs(x),abs(y))>slot.get('dead',prefs['dead'])*327.67:
-                d=('right' if x>0 else 'left') if abs(x)>abs(y) else ('down' if y>0 else 'up')
-            if api.arcade:
-                if duo and index>1:
+                    if api.current:
+                        win.evaluate_js('gameMenu()')
                     continue
-                i=index if duo else 0
-                directions[i]=directions[i] or d
-                if action in ('left','right','down','up'):
-                    action=''
-            elif d and (d!=p['d'] or now>p['repeat']):
-                action=action or d
-                p['repeat']=now+(.36 if d!=p['d'] else .13)
-            p['d']=d
-            if prefs['cursor'] and not api.arcade:
-                dx,dy=[int(v/2600) if abs(v)>8500 else 0 for v in axes[2:4]]
-                if dx or dy:
-                    u.mouse_event(1,dx,dy,0,0)
-                if action=='click':
-                    u.mouse_event(2,0,0,0,0)
-                    u.mouse_event(4,0,0,0,0)
-            if action and action!='click':
-                power=int(slot.get('rumble',10 if prefs['rumble'] else 0)*550)
-                if power and action in ('left','right','ok'):
-                    s.SDL_JoystickRumble(p['joy'],power,power*3//4,45)
-                win.evaluate_js('padInput('+json.dumps(action)+','+str(index)+')')
-        for i,d in enumerate(directions):
-            if held[i]!=d:
-                held[i]=d
-                win.evaluate_js('Arcade.direction('+json.dumps(d)+','+str(i)+')')
-        if now>=report:
-            api.pads=status
-            summary=[{k:p[k] for k in ('name','layout','mapping','slot')} for p in status]
-            if summary!=previous:
-                previous=summary
-                win.evaluate_js('controller('+json.dumps(', '.join(p['name'] for p in status))+','+json.dumps(summary)+')')
-            report=now+.1
+                if web:
+                    dx,dy=[int(v/2600) if abs(v)>8500 else 0 for v in axes[2:4]]
+                    if dx or dy:
+                        u.mouse_event(1,dx,dy,0,0)
+                    if any(mapping[k]=='ok' for k in pressed):
+                        u.mouse_event(2,0,0,0,0)
+                        u.mouse_event(4,0,0,0,0)
+                    for k in pressed:
+                        combo={'back':[0xa6],'favorite':[0x74],'edit':[0x7a],'prev':[17,189],'next':[17,187]}.get(mapping[k],[])
+                        if combo:
+                            for code in combo:
+                                u.keybd_event(code,0,0,0)
+                            for code in reversed(combo):
+                                u.keybd_event(code,0,2,0)
+                    continue
+                if {4,6}<=keys:
+                    p['combo']=p['combo'] or now
+                    if api.current and now-p['combo']>1:
+                        win.restore()
+                        win.evaluate_js('gameMenu()')
+                        p['combo']=now+3600
+                    continue
+                p['combo']=0
+                if index==0 and mode in ('wasd','arrows'):
+                    buttons={mapping[k] for k in keys}
+                    dead=slot.get('dead',prefs['dead'])*327.67
+                    for axis,negative,positive in [(0,'left','right'),(1,'up','down')]:
+                        delta=axes[axis]-config.get('center',prefs['center'])[axis]
+                        if abs(delta)>dead:
+                            buttons.add(positive if delta>0 else negative)
+                    codes=[65,87,68,83] if mode=='wasd' else [37,38,39,40]
+                    table=dict(zip(('left','up','right','down'),codes))
+                    table.update(ok=32,back=27,edit=13)
+                    wanted.update(table[k] for k in buttons if k in table)
+                    dx,dy=[int(v/2600) if abs(v)>8500 else 0 for v in axes[2:4]]
+                    if dx or dy:
+                        u.mouse_event(1,dx,dy,0,0)
+                    if any(mapping[k]=='click' for k in pressed):
+                        u.mouse_event(2,0,0,0,0)
+                        u.mouse_event(4,0,0,0,0)
+                    continue
+                if not active or win.host_active:
+                    continue
+                action=next((mapping[k] for k in sorted(pressed) if mapping[k]),'')
+                center=config.get('center',prefs['center'] if index==0 else [0,0])
+                x,y=[axes[i]-center[i] for i in (0,1)] if ptr else (0,0)
+                d=next((mapping[k] for k in sorted(keys) if mapping[k] in ('left','right','up','down')),'')
+                if not d and max(abs(x),abs(y))>slot.get('dead',prefs['dead'])*327.67:
+                    d=('right' if x>0 else 'left') if abs(x)>abs(y) else ('down' if y>0 else 'up')
+                if api.arcade:
+                    if duo and index>1:
+                        continue
+                    i=index if duo else 0
+                    directions[i]=directions[i] or d
+                    if action in ('left','right','down','up'):
+                        action=''
+                elif d and (d!=p['d'] or now>p['repeat']):
+                    action=action or d
+                    p['repeat']=now+(.36 if d!=p['d'] else .13)
+                p['d']=d
+                if prefs['cursor'] and not api.arcade:
+                    dx,dy=[int(v/2600) if abs(v)>8500 else 0 for v in axes[2:4]]
+                    if dx or dy:
+                        u.mouse_event(1,dx,dy,0,0)
+                    if action=='click':
+                        u.mouse_event(2,0,0,0,0)
+                        u.mouse_event(4,0,0,0,0)
+                if action and action!='click':
+                    power=int(slot.get('rumble',10 if prefs['rumble'] else 0)*550)
+                    if power and action in ('left','right','ok'):
+                        s.SDL_JoystickRumble(p['joy'],power,power*3//4,45)
+                    win.evaluate_js('padInput('+json.dumps(action)+','+str(index)+')')
+            send_keys(wanted)
+            for i,d in enumerate(directions):
+                if held[i]!=d:
+                    held[i]=d
+                    win.evaluate_js('Arcade.direction('+json.dumps(d)+','+str(i)+')')
+            if now>=report:
+                api.pads=status
+                summary=[{k:p[k] for k in ('name','layout','mapping','slot')} for p in status]
+                if summary!=previous:
+                    previous=summary
+                    win.evaluate_js('controller('+json.dumps(', '.join(p['name'] for p in status))+','+json.dumps(summary)+')')
+                report=now+.1
+    finally:
+        send_keys(set())
     for p in pads.values():
         close_pad(s,p)
     s.SDL_Quit()

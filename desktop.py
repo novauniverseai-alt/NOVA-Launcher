@@ -46,6 +46,9 @@ class Desktop(QWebEngineView):
     def __init__(self, api, html):
         super().__init__()
         self.api = api
+        self.timer_save=QTimer(self)
+        self.timer_save.timeout.connect(api.checkpoint)
+        self.timer_save.start(30000)
         self.stop = threading.Event()
         self.game=None
         self.host=None
@@ -59,9 +62,10 @@ class Desktop(QWebEngineView):
         self.form_poll=QTimer(self)
         self.form_poll.setInterval(350)
         self.form_poll.timeout.connect(self.check_website)
-        self.setWindowTitle('NOVA 0.14')
-        self.resize(1000, 640)
-        self.setMinimumSize(760, 440)
+        self.setWindowTitle('NOVA 0.15')
+        area=Application.primaryScreen().availableGeometry()
+        self.setMinimumSize(min(640,area.width()),min(400,area.height()))
+        self.resize(min(1000,area.width()),min(640,area.height()))
         self.setPage(LocalPage(self))
         self.setAcceptDrops(False)
         self.setContextMenuPolicy(Qt.NoContextMenu)
@@ -110,6 +114,9 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             QMessageBox.warning(self,'NOVA',str(exc))
             return
         self.stop_website()
+        self.api.checkpoint(True)
+        if self.api.remote:
+            self.api.remote.stop.set()
         self.stop.set()
         super().closeEvent(event)
 
@@ -147,7 +154,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             return QFileDialog.getExistingDirectory(self,'Рабочая папка')
         if kind=='export':
             return QFileDialog.getSaveFileName(self,'Экспорт','NOVA-games.json','NOVA (*.json)')[0]
-        masks = {'movie':'Видео (*.webm)','archive':'NOVA (*.zip)','wall':'Фон (*.png *.jpg *.jpeg *.webp *.bmp)','rom':'Файлы игр (*)','import':'NOVA (*.json)','exe':'Программы (*.exe)', 'image':'Изображения (*.png *.jpg *.jpeg *.ico *.webp *.bmp)'}
+        masks = {'chip':'CHIP-8 (*.ch8 *.c8)','music':'Музыка (*.ogg *.wav)','movie':'Видео (*.webm)','archive':'NOVA (*.zip)','wall':'Фон (*.png *.jpg *.jpeg *.webp *.bmp)','rom':'Файлы игр (*)','import':'NOVA (*.json)','exe':'Программы (*.exe)', 'image':'Изображения (*.png *.jpg *.jpeg *.ico *.webp *.bmp)'}
         return QFileDialog.getOpenFileName(self,'Выбрать файл','',masks[kind])[0]
 
     def toggle_fullscreen(self):

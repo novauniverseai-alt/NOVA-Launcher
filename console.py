@@ -90,7 +90,7 @@ def screenshot(win,directory):
 def icon(path):
     from PyQt5.QtCore import QFileInfo,QBuffer,QIODevice
     from PyQt5.QtWidgets import QFileIconProvider
-    pix=QFileIconProvider().icon(QFileInfo(path)).pixmap(128,128)
+    pix=QFileIconProvider().icon(QFileInfo(path)).pixmap(256,256)
     buf=QBuffer()
     buf.open(QIODevice.WriteOnly)
     if pix.save(buf,'PNG'):

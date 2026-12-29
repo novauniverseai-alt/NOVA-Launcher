@@ -317,3 +317,116 @@ output{z-index:20}
 .padMap i:nth-child(7){font-size:10px}
 footer kbd{min-width:1.65em;width:auto;padding:0 .32em;border-radius:1em}
 @media(max-width:960px){footer{font-size:.86em}}
+/* Chromium 87 paints rectangular outlines even on rounded controls. */
+button,input,summary,dialog,#arcade button{outline:none!important;-webkit-appearance:none}
+body button:focus,dialog button:focus,dialog input:focus,summary:focus,#arcade button:focus,#hero button:focus,#hero .pointed,#shortcuts .pointed{box-shadow:inset 0 0 0 2px var(--accent),0 0 0 2px #171932!important;border-radius:.88em}
+body button.primary:focus,#hero .primary.pointed,#arcade button.primary:focus{box-shadow:inset 0 0 0 2px #fff,0 0 0 2px #22223a!important}
+#arcade button.product.picked,.tile.active,.eco .tile.active{box-shadow:0 0 0 2px #11142e,0 0 0 5px var(--tone,var(--accent))!important}
+.tile:not(.add),.grid .tile:not(.add),.preview15{overflow:hidden}
+.tile img,.grid .tile img{border-radius:0}
+dialog[open]{width:44em;max-width:94vw;height:fit-content;max-height:93vh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:1.35em;font-size:clamp(13px,1em,2.4vh)}
+dialog h2{font-size:1.45em;line-height:1.1;overflow-wrap:anywhere}
+dialog button{padding:.64em .86em;white-space:normal;justify-content:center;overflow-wrap:anywhere;min-width:0;line-height:1.23}
+dialog .line{margin:.52em 0}
+dialog .line:last-child{margin-top:.8em}
+dialog p{line-height:1.38;white-space:pre-line;overflow:visible;max-width:100%;height:auto}
+dialog.dashboard[open]{width:49em;display:grid;grid-template-columns:1fr 1fr;grid-gap:.58em}
+.dashboard h2,.dashboard>.line:first-of-type,.dashboard>button,.dashboard>.keyboard,.dashboard output{grid-column:1/-1}
+.dashboard>.line{margin:0;align-items:stretch}
+.dashboard .line .wide{padding:.95em .6em;font-size:.94em;justify-content:flex-start}
+.dashboard .line .wide svg{margin-right:.45em}
+.dashboard>.wide{margin:0}
+.preferences .tabs{margin:0 0 .7em}
+.preferences .tabs button{border-radius:.75em}
+.preferences .line:not(:last-child) button{width:46%;flex-shrink:0}
+dialog.preferences label{margin:.6em 0 0;line-height:1.3}
+dialog .stickyRow{position:sticky;bottom:-1.36em;background:#15172e;z-index:3;padding:.65em 0}
+.studio{background:#0b102580;border-radius:1.1em;padding:.8em;display:grid;grid-template-columns:30% 1fr;grid-gap:.8em;align-items:center}
+.preview15{position:relative;width:100%;padding-bottom:73.333%;border-radius:1em;background:linear-gradient(145deg,#604990,#253160)}
+.preview15 img{position:absolute;display:block}
+.studio button{display:inline-flex;font-size:.9em;padding:.55em .65em;margin:.2em}
+.studio .line{margin:0;justify-content:flex-start}
+summary{border-radius:.8em;padding:.65em .4em}
+#hero .remove15{color:#ffb3c0;font-size:1.35em;padding:0 .72em}
+#brand{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:19vw;background:left center/1.3em auto no-repeat}
+#brand svg{vertical-align:middle}
+#brand.customLogo{padding-left:1.55em}
+#splash b{background:top center/auto 1.3em no-repeat;padding-top:1.4em;text-align:center;font-size:min(6em,7vw)}
+#stopWeb{position:fixed;right:5vw;top:14vh;font-size:.86em;color:#71ecc7;background:#131739;z-index:2}
+dialog.portrait{width:44em;background:linear-gradient(145deg,#202046,#101127);border:1px solid #ffffff21}
+.passport{background:radial-gradient(ellipse at 90% 0%,#b7639766,transparent 65%),linear-gradient(125deg,#593eb0,#1b2545);background-size:cover;background-position:center;border-radius:1.3em;padding:1.25em;display:flex;align-items:center}
+.passport>b{width:2.1em;height:2.1em;flex:none;font-size:3.2em;border-radius:50%;border:3px solid #ffe49b;color:#fff1ba;display:grid;place-items:center;background:#20214b center/cover;box-shadow:0 0 0 5px #ffffff1a,0 0 35px #eac96744}
+.passport>div{flex:1;min-width:0;margin-left:1.65em}
+.passport h3{margin:0;font-size:1.65em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.passport strong{color:#ffda81;font-size:1.08em;letter-spacing:.09em;margin:.35em 0 .65em;text-shadow:0 1px 8px #c26d4033}
+.passport span{font-size:.88em;color:#ece7ff}
+.meter,.meter i{height:5px;display:block;border-radius:6px;background:#ffffff22;margin-top:.55em}
+.meter i{background:linear-gradient(90deg,#edaa53,#fff0af)}
+.portrait p{margin:1.1em 0 .55em;color:#d3cdf6}
+.podium{display:flex;align-items:center;padding:.4em .65em;border-radius:.85em;margin:.24em 0;background:linear-gradient(90deg,#9372ff33 var(--progress),#ffffff08 var(--progress))}
+.podium div{width:3.7em;height:2.25em;flex:none;background:#252853 center/cover;border-radius:.55em;display:grid;place-items:center}
+.podium b{flex:1;margin:0 .85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.podium span{color:#e5dcff;font-variant-numeric:tabular-nums}
+@media(max-height:600px),(max-width:900px){
+ dialog[open]{font-size:13px;padding:.95em;max-height:95vh}
+ dialog .stickyRow{bottom:-.97em}
+ dialog.preferences .line{margin:.35em 0}
+ dialog.preferences button{padding:.51em .74em}
+ .preferences .tabs{margin:0 0 .32em}
+ .dashboard .line .wide{padding:.8em .48em;font-size:.94em}
+ .portrait .passport{padding:.8em}
+ .portrait .podium{padding:.23em .45em}
+ header{font-size:min(1em,1.7vw)}
+ #brand{font-size:1.12em;max-width:17vw}
+ footer{font-size:min(.95em,1.5vw)}
+ #info{font-size:min(1em,2.8vh)}
+ #hero{margin-top:2vh}
+}
+dialog .line input{width:auto;min-width:0;flex:1}
+dialog .line input+button{flex:none;white-space:nowrap}
+dialog[open] :focus{scroll-margin:1em 0 5em}
+dialog.editor h2,.dashboard h2{margin:0 0 .5em}
+dialog.editor .source-switch{margin-bottom:.5em}
+dialog.editor label{margin-top:.5em}
+dialog .photoView{width:100%;height:55vh}
+body.animated .tile.masked.active img{animation:none!important}
+.grid .tile:not(.add) img{max-width:none}
+@media(max-height:500px){
+ .editor .line{margin:.3em 0}
+ .editor .stickyRow{padding:.42em 0}
+ .editor .source-switch{padding:.2em}
+ .editor label{font-size:.85em}
+ .dashboard .line .wide{padding:.72em .45em}
+}
+.pairs15{display:grid;grid-template-columns:1fr 1fr;gap:.45em;margin:.55em 0}
+.pairs15 button.wide{margin:0}
+dialog.systems button.wide{display:inline-flex;width:48%;margin:.24em 1%}
+@media(max-height:550px){
+ .padMap{height:110px;margin:.6em auto}
+ .padMap i{width:24px;height:24px}
+ dialog.maintenance button.wide{padding:.48em}
+ .pairs15 button.wide{padding:.52em}
+}
+.grid .tile img.shaped{width:var(--icon-side)!important;left:calc(50% - var(--icon-side)/2)!important}
+.passport strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.receipt>div{max-height:94vh;max-width:94vw;overflow-y:auto}
+.receipt .moreInfo button{margin:.35em}
+#arcade .moreInfo canvas{display:block;position:static;width:min(55vw,54vh);height:auto;margin:1em auto;image-rendering:pixelated;opacity:1}
+@media(max-width:730px){
+ dialog.dashboard[open]{width:96vw;max-width:96vw}
+ .dashboard .line .wide{font-size:.85em}
+ .shopintro span{font-size:.74em}
+ .shopintro h2{font-size:1.55em}
+ .offer button{white-space:normal}
+}
+@media(max-height:445px){
+ dialog[open]{font-size:12px;padding:.72em}
+ dialog[open] h2{margin:0 0 .42em}
+ dialog[open] .line{margin:.32em 0}
+ dialog[open] button.wide{padding-top:.44em;padding-bottom:.44em}
+ dialog[open] .stickyRow{bottom:-.72em}
+ .portrait .passport{padding:.58em}
+ dialog[open] .padMap{height:98px}
+ dialog[open] .pairs15{gap:.3em}
+ dialog[open] p{margin:.45em 0}
+}
