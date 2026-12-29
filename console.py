@@ -94,7 +94,9 @@ def icon(path):
     buf=QBuffer()
     buf.open(QIODevice.WriteOnly)
     if pix.save(buf,'PNG'):
-        return 'data:image/png;base64,'+bytes(buf.data().toBase64()).decode()
+        from io import BytesIO
+        from artstore import artwork
+        return artwork(BytesIO(bytes(buf.data())))
     return ''
 
 

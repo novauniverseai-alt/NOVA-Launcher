@@ -5,6 +5,7 @@ import vault, sys
 import console
 import display
 import weblinks
+from artstore import ArtworkStore, artwork
 
 CATALOG = {
     'spark': ('Искра', 60, 'Платформер'),
@@ -52,20 +53,6 @@ def style_fields(g):
                 fit='cover' if g.get('fit')=='cover' else 'contain')
 
 
-def artwork(path,wall=False):
-    from PIL import Image, ImageOps
-    with Image.open(path, formats=['PNG','JPEG','ICO','WEBP','BMP']) as im:
-        if im.width * im.height > 24000000:
-            raise ValueError('Выберите изображение до 24 мегапикселей')
-        im=ImageOps.exif_transpose(im).convert('RGBA')
-        if not wall and im.getbbox():
-            im=im.crop(im.getbbox())
-        im.thumbnail((1600,900) if wall else (600,600),Image.Resampling.LANCZOS)
-        out = io.BytesIO()
-        im.save(out, 'PNG')
-        return 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode()
-
-
 def identity(g):
     if g.get('kind')=='web':
         return 'web',g['url']
@@ -110,6 +97,7 @@ class Library:
     def __init__(self, directory):
         directory.mkdir(parents=True, exist_ok=True)
         self.path = directory / 'library.json'
+        self.artwork=ArtworkStore(directory)
         self.state = dict(games=[], prefs=DEFAULT.copy())
         if not self.path.exists() and sys.platform=='win32':
             ram=console.monitor(directory).get('ram')
@@ -117,14 +105,14 @@ class Library:
                 self.state['prefs'].update(quality='eco',motion='off',animated=False,boot=False)
         if self.path.exists():
             try:
-                self.state = json.loads(self.path.read_text('utf8'))
+                self.state = self.artwork.read(self.path)
             except (ValueError,UnicodeError):
-                self.state=json.loads(self.path.with_suffix('.bak').read_text('utf8'))
+                self.state=self.artwork.read(self.path.with_suffix('.bak'))
                 self.path.replace(directory/('damaged-'+uuid.uuid4().hex+'.json'))
                 self.path.write_text(json.dumps(self.state),'utf8')
                 (directory/'repair.log').write_text('Восстановлена предыдущая копия библиотеки','utf8')
-            before=directory/'library-before-0.15.json'
-            if self.state.get('version')!='0.15' and not before.exists():
+            before=directory/'library-before-0.16.json'
+            if self.state.get('version') not in ('0.16','0.17') and not before.exists():
                 import shutil
                 shutil.copyfile(self.path,before)
             original=directory/'library-before-0.13.json'
@@ -139,6 +127,14 @@ class Library:
             assert isinstance(self.state['games'], list)
         self.state.setdefault('player',dict(id='main',name='Игрок 1',avatar='✦'))
         self.state.setdefault('others',[])
+        self.selection_path=directory/'selection.json'
+        try:
+            marker=json.loads(self.selection_path.read_text('utf8'))
+            if (marker['player']==self.state['player']['id'] and self.path.exists()
+                    and marker['revision']==self.path.stat().st_mtime_ns):
+                self.state['selected']=marker['id']
+        except (OSError,ValueError,KeyError,TypeError):
+            pass
         self.safe=os.getenv('NOVA_SAFE')=='1'
         self.started=0
         self.arcade=None
@@ -154,7 +150,7 @@ class Library:
         self.clock=None
 
     def _commit(self, **changes):
-        updated = {**self.state, **changes, 'version':'0.15'}
+        updated = {**self.state, **changes, 'version':'0.17'}
         if 'others' not in changes:
             before=self.state['games']+list(self.state.get('owned',{}).values())
             after=updated['games']+list(updated.get('owned',{}).values())
@@ -173,7 +169,7 @@ class Library:
         if self.connected: unlocked.add('pad')
         updated['unlocked']=sorted(unlocked)
         tmp = self.path.with_suffix('.tmp')
-        tmp.write_text(json.dumps(updated, ensure_ascii=False), 'utf8')
+        tmp.write_text(json.dumps(self.artwork.pack(updated),ensure_ascii=False), 'utf8')
         if self.path.exists():
             import shutil
             shutil.copyfile(self.path, self.path.with_suffix('.bak'))
@@ -383,6 +379,12 @@ class Library:
                 return True
             if op=='results':
                 return self.scan_result
+            if op=='trimIcon':
+                if not isinstance(arg,str) or not arg.startswith('data:image/png;base64,'):
+                    raise ValueError('Сначала выберите изображение')
+                img=artwork(io.BytesIO(base64.b64decode(arg.split(',',1)[1],validate=True)))
+                self.images[img]=True
+                return img
             if op=='icon':
                 if Path(arg).suffix.lower()!='.exe' or not Path(arg).is_file():
                     raise ValueError('Сначала выберите программу')
@@ -522,7 +524,7 @@ class Library:
                 elif op=='recover':
                     if self.current:
                         raise ValueError('Сначала закройте игру')
-                    prior=json.loads(self.path.with_suffix('.bak').read_text('utf8'))
+                    prior=self.artwork.read(self.path.with_suffix('.bak'))
                     if not isinstance(prior['games'],list) or 'player' not in prior:
                         raise ValueError('Некорректная копия')
                     prior['prefs']={**DEFAULT,**prior['prefs']}
@@ -560,7 +562,12 @@ class Library:
                     self._profile(arg)
                 elif op=='remember':
                     if arg and arg!=self.state.get('selected') and (arg in owned or any(g['id']==arg for g in games)):
-                        self._commit(selected=arg)
+                        # Navigation must not rewrite the library and its backup.
+                        self.state['selected']=arg
+                        marker=dict(id=arg,player=self.state['player']['id'],revision=self.path.stat().st_mtime_ns)
+                        tmp=self.selection_path.with_suffix('.tmp')
+                        tmp.write_text(json.dumps(marker),'utf8')
+                        tmp.replace(self.selection_path)
                     return True
                 elif op=='export':
                     dest=window.pick('export')
@@ -588,12 +595,15 @@ class Library:
                 elif op == 'prefs':
                     if self.safe:
                         raise ValueError('Перезапустите NOVA в обычном режиме')
-                    prefs = {k:arg.get(k,DEFAULT[k]) for k in DEFAULT}
+                    prefs = {k:arg.get(k,self.state['prefs'][k]) for k in DEFAULT}
                     if (prefs['mode'] not in display.MODES or prefs['scale'] not in display.SIZES[:-1]
                             or prefs['arcadeMode'] not in ('above','inside') or prefs['arcadeScale'] not in (70,85,100)):
                         raise ValueError('Неизвестный режим окна')
                     toggle = prefs['full'] != self.state['prefs']['full']
-                    self._commit(prefs=prefs,designed=self.state.get('designed',False) or any(prefs[k]!=self.state['prefs'][k] for k in ('theme','color','layout')))
+                    overrides={}
+                    if arg.get('applyWindowToAll'):
+                        overrides['games']=[dict(g,mode='inherit',size='inherit') if g.get('kind')!='web' else g for g in games]
+                    self._commit(**overrides,prefs=prefs,designed=self.state.get('designed',False) or any(prefs[k]!=self.state['prefs'][k] for k in ('theme','color','layout')))
                     if toggle:
                         window.toggle_fullscreen()
                 elif op == 'save':
@@ -654,6 +664,8 @@ class Library:
                         self.state['selected']=arg
                         threading.Thread(target=self._wait,args=(game,proc),daemon=True).start()
                         window.launch(proc.pid,display.options({ 'mode':'classic','size':'native'}) if self.safe else display.resolve(v,self.state['prefs']))
+                elif op=='embed' and self.current and not self.safe:
+                    window.retry_inside()
                 elif op=='detach' and self.current:
                     window.detach()
                     window.resume()
@@ -688,13 +700,24 @@ class Library:
 
 def run():
     global window
-    from desktop import Application, Desktop
-    app = Application(['NOVA'])
+    from desktop import Application as QApplication, Desktop, QLabel, Qt
+    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+    app = QApplication(['NOVA'])
+    loading=QLabel('<b style="font-size:32pt">✦ N O V A</b><br><br>Загрузка библиотеки…')
+    loading.setWindowFlags(Qt.SplashScreen | Qt.FramelessWindowHint)
+    loading.setAlignment(Qt.AlignCenter)
+    loading.setStyleSheet('background:#151831;color:#d6caff;font:14pt "Segoe UI";')
+    loading.resize(400,185)
+    loading.show()
+    app.processEvents()
     api = Library(DATA)
     html = (ROOT/'index.html').read_text('utf8')
     for name in ['style.css','scene.js','app.js','arcade.js']:
         html = html.replace('/*'+name+'*/',(ROOT/name).read_text('utf8'))
+    if api.safe or not api.state['prefs']['boot']:
+        html=html.replace('id="loading16"', 'id="loading16" hidden')
     window = Desktop(api, html)
+    window.loadFinished.connect(lambda ok: loading.close())
     window.start()
     app.exec_()
 

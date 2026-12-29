@@ -71,7 +71,7 @@ class GameWindow:
     def __init__(self,pid,config,api=None):
         self.u=api or c.WinDLL('user32',use_last_error=True)
         if api is None:
-            for name in ('GetWindow','GetParent','SetParent','MonitorFromWindow'):
+            for name in ('GetWindow','GetParent','SetParent','MonitorFromWindow','GetForegroundWindow'):
                 getattr(self.u,name).restype=w.HWND
         self.pid=pid
         self.config=config
@@ -80,7 +80,9 @@ class GameWindow:
         self.saved=None
         self.candidate=None
         self.since=0
-        self.deadline=time.monotonic()+25
+        self.deadline=time.monotonic()+(90 if config['mode']=='inside' else 25)
+        self.waiting_windowed=False
+        self.corrections=[]
 
     def ours(self,h):
         pid=w.DWORD()
@@ -120,10 +122,29 @@ class GameWindow:
         if not raw or raw!=self.candidate:
             self.candidate=raw
             self.since=now
-        elif now-self.since>=.85:
+        elif now-self.since>=(.45 if self.config['mode']=='inside' else .85):
             self.hwnd=w.HWND(raw)
             return True
         return False
+
+    def external_target(self):
+        # The foreground window may change between the two clicks.
+        if self.parent:
+            return None
+        h=w.HWND(self.u.GetForegroundWindow())
+        if (not self.ours(h) or self.u.IsIconic(h) or not self.u.IsWindowVisible(h)
+                or self.u.GetWindow(h,4) or self.u.GetWindowLongW(h,-20)&0x80):
+            return None
+        name=c.create_unicode_buffer(128)
+        self.u.GetClassNameW(h,name,128)
+        if name.value in ('#32770','ConsoleWindowClass','tooltips_class32'):
+            return None
+        return h
+
+    def request_close(self,h):
+        # WM_CLOSE lets the game save or cancel. Do not terminate the process.
+        if not self.ours(h) or not self.u.PostMessageW(h,0x0010,0,0):
+            raise OSError('Игра отклонила закрытие. Используйте её меню выхода.')
 
     def work_area(self):
         info=Monitor()
@@ -143,8 +164,11 @@ class GameWindow:
             raise OSError('Не удалось определить размер монитора')
         return coords(info.screen),coords(info.work)
 
-    def move(self,rect,flags=0):
-        if not self.ours(self.hwnd) or not self.u.SetWindowPos(self.hwnd,None,*rect,0x0020|0x0040|flags):
+    def move(self,rect,flags=0,refresh=True):
+        # Do not activate a game or force a frame redraw during drift correction.
+        if refresh:
+            flags|=0x0020|0x0040
+        if not self.ours(self.hwnd) or not self.u.SetWindowPos(self.hwnd,None,*rect,flags):
             raise OSError('Игра отклонила изменение окна')
 
     def style(self,value):
@@ -161,7 +185,7 @@ class GameWindow:
         screen,work=self.work_area()
         _,_,ow,oh=self.rect(h,True)
         self.original=(ow,oh)
-        if rect[2]>=screen[2] and rect[3]>=screen[3] or u.IsZoomed(h):
+        if (rect[2]>=screen[2] and rect[3]>=screen[3] or u.IsZoomed(h)) and not parent:
             raise OSError('Для настройки размера переключите игру в оконный режим')
         if parent:
             old=u.GetWindowLongW(h,-16)&0xffffffff
@@ -185,9 +209,48 @@ class GameWindow:
                 self.move((x,y,width+dw,height+dh))
         self.focus()
 
+    def windowed(self):
+        # Allow a game to finish its fullscreen intro before embedding it.
+        if self.u.IsZoomed(self.hwnd):
+            self.u.ShowWindowAsync(self.hwnd,9)
+            return False
+        screen,_=self.work_area()
+        rect=self.rect(self.hwnd)
+        return rect[2]<screen[2] or rect[3]<screen[3]
+
+    def keep_inside(self):
+        if not self.parent or not self.ours(self.hwnd) or self.u.IsHungAppWindow(self.hwnd):
+            return
+        if self.u.GetParent(self.hwnd)!=self.parent.value:
+            raise OSError('Игра отсоединила окно')
+        if self.u.IsIconic(self.hwnd):
+            return
+        area=self.rect(self.parent,True)
+        if min(area[2:])<2:
+            return
+        target=placement(self.original,area,self.config)
+        x,y,width,height=self.rect(self.hwnd)
+        pt=w.POINT(x,y)
+        if not self.u.ScreenToClient(self.parent,c.byref(pt)):
+            return
+        actual=(pt.x,pt.y,width,height)
+        if all(abs(a-b)<=1 for a,b in zip(actual,target)):
+            return
+        now=time.monotonic()
+        self.corrections=[t for t in self.corrections if now-t<3]
+        if len(self.corrections)>=4:
+            # Some engines enforce a fixed resolution. Center the actual size
+            # without continuously triggering their resize callbacks.
+            target=placement((width,height),area,dict(self.config,size='native',ratio='auto'))
+            if actual[:2]!=target[:2]:
+                self.move(target,0x0015,refresh=False)
+            return
+        self.corrections.append(now)
+        self.move(target,0x0014,refresh=False)
+
     def layout(self):
         if self.parent and self.ours(self.hwnd):
-            self.move(placement(self.original,self.rect(self.parent,True),self.config),0x10)
+            self.move(placement(self.original,self.rect(self.parent,True),self.config),0x14)
 
     def focus(self):
         if self.ours(self.hwnd):

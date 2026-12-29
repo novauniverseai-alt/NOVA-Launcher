@@ -430,3 +430,84 @@ dialog.systems button.wide{display:inline-flex;width:48%;margin:.24em 1%}
  dialog[open] .pairs15{gap:.3em}
  dialog[open] p{margin:.45em 0}
 }
+/* Qt 5 centres a modal when showModal() is called, before its rows exist.
+   Keep the anchor independent of contents, focus and tab transitions. */
+dialog[open]{
+ position:fixed!important;top:50%!important;left:50%!important;
+ right:auto!important;bottom:auto!important;margin:0!important;
+ transform:translate(-50%,-50%)!important;animation:none!important;
+ max-height:92vh;overflow-y:auto;scrollbar-width:thin
+}
+dialog[open]::-webkit-scrollbar{width:7px}
+dialog[open]::-webkit-scrollbar-thumb{border-radius:7px;background:#7773ac}
+dialog.preferences .fixedActions{
+ position:sticky;bottom:-1.35em;padding:.5em 0 .7em;
+ background:#14162e;z-index:3;margin-top:.5em
+}
+dialog.preferences .fixedActions button{width:auto;min-width:8em}
+dialog.preferences .tabs{display:grid;grid-template-columns:repeat(4,1fr);grid-gap:.35em}
+dialog.preferences .tabs button{border:0;background:#ffffff08}
+dialog.preferences .tabs button.chosen{background:#514579}
+dialog.preferences label{font-size:.9em;overflow-wrap:anywhere}
+.portrait h2{display:flex;align-items:center;justify-content:space-between}
+.portrait .profileExit{font-size:.68em;padding:.5em .9em}
+section:not(.grid) .tile{width:24vh;height:17.6vh;border-radius:1.8vh}
+section:not(.grid) .tile+.tile{margin-left:1.2vw}
+section:not(.grid) .tile span{font-size:.88em;bottom:.55em}
+section:not(.grid) .tile b{font-size:2.6em}
+.tile.active{transform:scale(1.035)}
+.tile:not(.add):after{border-radius:0}
+body.animated .tile.active img{animation:none!important}
+.tile img.compactIcon,.studio img.compactIcon{object-fit:contain}
+@keyframes cardIn16{from{opacity:0;transform:translateY(8px) scale(.95)}}
+body.animated:not(.eco):not(.playing) .tile.arrive{animation:cardIn16 var(--speed) var(--ease) var(--delay) backwards}
+#loading16{position:fixed;top:0;left:0;width:100%;height:100%;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#292453,#090c1e 75%)}
+#loading16 b{font-size:3em;letter-spacing:.14em;color:#d7cbff}
+#loading16 span{margin:1em;color:#e4e1fa}
+#loading16 i{height:4px;width:14em;background:#45426c;overflow:hidden;border-radius:4px}
+#loading16 i:after{content:'';display:block;background:#bda8ff;width:42%;height:100%;animation:loading16 1s ease-in-out infinite alternate}
+@keyframes loading16{to{transform:translateX(140%)}}
+@media(max-height:600px),(max-width:900px){
+ dialog.preferences .fixedActions{bottom:-.95em;padding:.4em 0}
+ dialog.portrait h2{margin-bottom:.42em}
+ dialog[open]{max-height:95vh}
+}
+@media(max-height:445px){
+ dialog.preferences .fixedActions{bottom:-.72em}
+ dialog.preferences .line{margin:.28em 0}
+}
+/* The editor owns a bounded scrolling page. Its header and actions never scroll. */
+dialog.editor[open]{
+ display:flex;flex-direction:column;height:clamp(0px,90vh,38em);max-height:94vh;
+ width:min(48em,94vw);overflow:hidden;padding:1em 1.15em
+}
+.editor>h2,.editor>.editorTabs,.editor>.stickyRow,.editor>output{flex:none}
+.editor>h2{display:flex;align-items:center;justify-content:space-between}
+.editor .editorClose{font-size:1em;width:1.65em;height:1.65em;padding:0}
+.editor .editorPage{min-height:0;flex:1;overflow:auto;padding:.3em .75em .5em .28em;overscroll-behavior:contain}
+.editorPage::-webkit-scrollbar{width:7px}
+.editorPage::-webkit-scrollbar-thumb{background:#716eaa;border-radius:6px}
+dialog.editor .editorPage :focus{scroll-margin:.45em}
+dialog.editor .stickyRow{position:static;margin:.5em 0 0;padding:.65em 0 0;border-top:1px solid #ffffff21;background:transparent}
+dialog.editor .stickyRow .danger{margin-right:auto}
+.editor>.editorTabs{margin:0 0 .35em}
+.editor .studio .line{flex-wrap:wrap}
+.editor .studio .line button{white-space:nowrap}
+.editor .windowOptions{margin:.3em 0;padding:.6em}
+.editor .windowOptions>b{display:none}
+.editor .windowOptions .line{margin:.32em 0}
+.editor>output{white-space:normal;overflow:auto;max-height:14vh}
+.gamebar b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gamebar button.exitGame{padding:.55em .8em;margin-left:.6em;background:#3c315a;color:white}
+.gamebar button.exitGame:before{content:none}
+.gamebar button.exitGame:hover{background:#923d60}
+@media(max-height:550px){
+ dialog.editor[open]{height:94vh;padding:.65em .9em}
+ dialog.editor h2{font-size:1.22em;margin:0 0 .3em}
+ dialog.editor .editorPage .line{margin:.26em 0}
+ dialog.editor .editorPage label{margin-top:.35em}
+ dialog.editor .editorPage input{padding:.54em .74em}
+ dialog.editor .editorPage button{padding:.5em .67em}
+ dialog.editor .stickyRow{margin:.3em 0 0;padding:.45em 0 0}
+ .editor .studio{padding:.55em}
+}

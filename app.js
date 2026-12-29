@@ -30,11 +30,14 @@ function closeDialog(){
   delete dialog.dataset.waiting
   request('discard',null)
  }
- keyboardOff();dialog.close();toast.hidden=true;document.body.append(toast)
+ dialog.oncancel=null;keyboardOff();dialog.close();toast.hidden=true;document.body.append(toast)
 }
 async function update(op,arg){
  let result=await call(op,arg)
- if(!result)return
+ if(!result){
+  if(op==='get')$('#loading16').hidden=true
+  return
+ }
  let key=op==='save'?result.saved:items[index]?.id
  if(op==='save'||op==='profile'||op==='import'){favorites=false;filter='';query=''}
  if(state&&op!=='profile'&&op!=='recover'&&result.player?.id===state.player.id){
@@ -43,6 +46,8 @@ async function update(op,arg){
  if(op==='profile'){musicPlayer.pause();musicPlayer.removeAttribute('src');musicTitle='';index=0;key=result.selected}
  if(!state)key=result.selected
  state=result;closeDialog();render(key)
+ $('#loading16').hidden=true
+ if(op==='prefs')error('Настройки сохранены')
 }
 function sessionEnded(){
  if(busy){setTimeout(sessionEnded,100);return}
@@ -57,14 +62,14 @@ function line(...children){
  const div=document.createElement('div');div.className='line';div.append(...children);dialog.append(div);return div
 }
 function show(title){
- closeDialog();dialog.className='';dialog.innerHTML='<h2></h2>';dialog.firstChild.textContent=title;dialog.showModal()
+ closeDialog();dialog.className='';dialog.innerHTML='<h2></h2>';dialog.firstChild.textContent=title;dialog.showModal();dialog.scrollTop=0
 }
 function render(key){
  const p=state.prefs
  Arcade.enrich(state)
  appearance(p)
  document.documentElement.style.setProperty('--accent',p.color)
- document.documentElement.style.setProperty('--speed',({normal:270,fast:145,off:0})[p.motion]+'ms')
+ document.documentElement.style.setProperty('--speed',({normal:165,fast:95,off:0})[p.motion]+'ms')
  $('#all').classList.toggle('on',!favorites);$('#stars').classList.toggle('on',favorites)
  items=state.games.filter(g=>(!favorites||g.fav)&&matches(g))
  if(filter==='recent')items.sort((a,b)=>b.last-a.last)
@@ -73,16 +78,31 @@ function render(key){
  else if(p.sort==='name')items.sort((a,b)=>a.name.localeCompare(b.name,'ru'))
  else if(p.sort==='time')items.sort((a,b)=>b.seconds-a.seconds)
  document.body.classList.toggle('empty',!items.length)
- rail.textContent=''
+ const oldTiles=new Map([...rail.children].map(el=>[el.dataset.key,el]))
+ const batch=document.createDocumentFragment()
  for(const [i,g] of [...items,null].entries()){
-  const tile=button('',()=>{if(index===i)activate();else select(i)},'tile'+(g?'':' add'))
+  const tileKey=g?.id||'add',old=oldTiles.get(tileKey)
+  const same=old&&old._game?.name===g?.name&&old._game?.image===g?.image&&old._game?.kind===g?.kind&&old._game?.fav===g?.fav
+  const tile=same?old:button('',null,'tile'+(g?'':' add'))
+  tile.dataset.key=tileKey;tile._game=g
+  tile.onclick=()=>{if(index===i)activate();else select(i)}
+  tile.oncontextmenu=e=>{e.preventDefault();select(i);edit(g)}
+  tile.classList.remove('active','missing')
+  if(same){
+   if(g?.missing)tile.classList.add('missing')
+   const pic=tile.querySelector('img')
+   if(pic){coverStyle(pic,g);if(!pic.hasAttribute('src'))pic.src=g.image}
+   batch.append(tile);continue
+  }
+  tile.style.setProperty('--delay',Math.min(i,7)*23+'ms')
+  tile.classList.add('arrive')
+  tile.addEventListener('animationend',()=>tile.classList.remove('arrive'),{once:true})
   if(g?.missing)tile.classList.add('missing')
   tile.tabIndex=-1;tile.title=g?.name||'Добавить игру'
-  tile.oncontextmenu=e=>{e.preventDefault();select(i);edit(g)}
   if(!g)tile.innerHTML='<b>＋</b>Добавить игру'
   else{
    const cover=document.createElement(g.image?'img':'b')
-   if(g.image){if(g.shape&&g.shape!=='original'||g.zoom&&g.zoom!==100)tile.classList.add('masked');coverStyle(cover,g);cover.loading='lazy';if(!state.current||!document.hidden)cover.src=g.image}
+   if(g.image){if(g.shape&&g.shape!=='original'||g.zoom&&g.zoom!==100)tile.classList.add('masked');coverStyle(cover,g);cover.decoding='async';cover.loading=i<9?'eager':'lazy';if(!state.current||!document.hidden)cover.src=g.image}
    else if(g.kind==='web')cover.append(icon('globe'))
    else cover.textContent=Array.from(g.name)[0].toUpperCase()
    const caption=document.createElement('span')
@@ -92,8 +112,9 @@ function render(key){
    tile.append(cover,caption)
    if(g.fav){let star=document.createElement('i');star.textContent='★';tile.append(star)}
   }
-  rail.append(tile)
+  batch.append(tile)
  }
+ rail.textContent='';rail.append(batch)
  const found=items.findIndex(g=>g.id===key)
  select(found>=0?found:Math.min(index,items.length))
 }
@@ -113,7 +134,7 @@ function select(i){
  detail(g)
  hero(g)
  updateTimer()
- const info=$('#info');info.classList.remove('enter');void info.offsetWidth;info.classList.add('enter')
+
  const f=$('footer');f.textContent=''
  function hint(k,name,action){
   const b=button(name,()=>inputAction(action)),key=document.createElement('kbd');key.dataset.base=k;key.dataset.action=action;key.textContent=padHint(action,k);b.prepend(key);f.append(b)
@@ -234,15 +255,19 @@ function edit(g){
  const groups=[basic,artwork,[...dialog.children].slice(1+basic.length+artwork.length)]
  const panels=groups.map(children=>{
   const section=document.createElement('div')
-  section.append(...children);dialog.append(section);return section
+  section.className='editorPage';section.append(...children);dialog.append(section);return section
  })
  function switchPanel(i){
   panels.forEach((el,k)=>{el.hidden=k!==i;strip.children[k].classList.toggle('selected',i===k)})
-  keyboardOff();dialog.scrollTop=0
+  keyboardOff();panels[i].scrollTop=0;dialog.scrollTop=0
  }
  dialog.className='editor'
  const strip=line(...['Игра','Оформление','Параметры'].map((label,i)=>button(label,()=>switchPanel(i))))
- strip.className='source-switch';dialog.firstChild.after(strip);switchPanel(0)
+ strip.className='source-switch editorTabs';dialog.firstChild.after(strip)
+ const close=button('×',closeDialog,'editorClose')
+ close.title='Закрыть без сохранения';close.setAttribute('aria-label',close.title)
+ dialog.firstChild.append(close)
+ switchPanel(0)
  let row=line(button('Отмена',closeDialog),button('Сохранить',save,'primary'))
  if(g?.id)row.prepend(button('Удалить',()=>confirmAction('Убрать игру?','Файлы на диске сохранятся.','Убрать из библиотеки',()=>update('delete',g.id)),'danger'))
  row.className+=' stickyRow'
@@ -300,17 +325,23 @@ function settings(){
  const rows=[...dialog.querySelectorAll('.line')]
  const tabs=line();tabs.className='tabs';dialog.firstChild.after(tabs)
  const launchNote=document.createElement('label')
- launchNote.textContent='Для конкретной игры откройте F2 → «Параметры». Встраивание рассчитано на оконный режим. Возврат — Ctrl + Shift + F10.'
+ const overrides=state.games.filter(g=>!g.builtin&&g.kind!=='web'&&(g.mode&&g.mode!=='inherit'||g.size&&g.size!=='inherit'))
+ launchNote.textContent='Для встраивания нужен оконный режим игры. Возврат — Ctrl + Shift + F10.'
+ const reset=button('',()=>{draft.applyWindowToAll=!draft.applyWindowToAll;resetText()})
+ function resetText(){reset.textContent=draft.applyWindowToAll?'✓ При сохранении применить режим и размер ко всем EXE':'Свой режим или размер у '+overrides.length+' игр · Применить общий ко всем'}
+ resetText();reset.className='wide';dialog.append(reset)
  dialog.append(launchNote)
  function group(k){
-  launchNote.hidden=k!==3
+  launchNote.hidden=k!==3;reset.hidden=k!==3||!overrides.length
   rows.forEach((row,i)=>row.hidden=!groups[k][1].includes(i))
   ;[...tabs.children].forEach((t,i)=>t.classList.toggle('chosen',i===k))
  }
  groups.forEach(([title],i)=>tabs.append(button(title,()=>group(i))))
  group(0)
  let note=document.createElement('label');note.textContent=(padName||'Геймпад не подключён')+' · Для возврата удерживайте Select и Start (− и +) одну секунду.';dialog.append(note)
- line(button('Отмена',closeDialog),button('Применить',()=>update('prefs',draft),'primary'))
+ const actions=line(button('Отмена',closeDialog),button('Сохранить',()=>update('prefs',draft),'primary'))
+ actions.classList.add('fixedActions')
+ dialog.oncancel=e=>{e.preventDefault();actions.lastChild.click()}
  tabs.firstChild.focus()
 }
 function tab(v){filter='';query='';favorites=v;index=0;render()}
@@ -322,7 +353,16 @@ function inputAction(a){
  if(keysPanel)return keyAction(a)
  if(dialog.open){
   const active=document.activeElement
-  if(a==='back')return closeDialog()
+  if(a==='back'){
+   if(dialog.matches('.preferences,.extras16'))return dialog.querySelector('button.primary').click()
+   return closeDialog()
+  }
+  const editorTabs=dialog.querySelector('.editorTabs')
+  if(editorTabs&&(['prev','next'].includes(a)||editorTabs.contains(active)&&['left','right'].includes(a))){
+   const list=[...editorTabs.children],n=list.findIndex(b=>b.classList.contains('selected'))
+   const dest=list[(n+(['prev','left'].includes(a)?-1:1)+list.length)%list.length]
+   dest.click();dest.focus();return
+  }
   const tabs=dialog.querySelector('.tabs')
   if(tabs&&(['prev','next'].includes(a)||(tabs.contains(active)&&['left','right'].includes(a)))){
    const choices=[...tabs.children],pos=choices.findIndex(b=>b.classList.contains('chosen'))
@@ -530,8 +570,9 @@ function session(){
  tick()
  line(button('Звук −',()=>call('volume','down')),button('Без звука',()=>call('volume','mute')),button('Звук +',()=>call('volume','up')))
  line(button('Снимок экрана',()=>call('shot')),button('Нагрузка',system),button('Настройки',settings))
+ if(!state.safe)choice('Встроить окно повторно',()=>update('embed'))
  const g=state.games.find(game=>game.id===state.current)
- if(g&&(!g.mode||g.mode==='inherit'?state.prefs.mode:g.mode)==='inside')
+ if(g&&!state.safe)
   choice('Отделить окно игры',()=>update('detach'))
 }
 async function system(){
@@ -759,14 +800,13 @@ function sound(a){
   osc.connect(gain);gain.connect(audioCtx.destination);osc.start();osc.stop(now+.085)
  }catch(e){}
 }
-function splash(boot){
+function splash(){
  const el=$('#splash')
  el.hidden=false
- el.querySelector('span').textContent=boot?'ИГРОВАЯ БИБЛИОТЕКА':'Нажмите любую кнопку'
- if(boot)setTimeout(()=>el.hidden=true,850)
+ el.querySelector('span').textContent='Нажмите любую кнопку'
 }
 setInterval(()=>{
- if(!Arcade.active()&&state?.prefs.idle&&!document.hidden&&!dialog.open&&!state.current&&Date.now()-activity>state.prefs.idle*60000)splash(false)
+ if(!Arcade.active()&&state?.prefs.idle&&!document.hidden&&!dialog.open&&!state.current&&Date.now()-activity>state.prefs.idle*60000)splash()
 },5000)
 function appearance(p){
  document.body.style.fontSize='clamp('+14*p.uiSize/100+'px,'+1.32*p.uiSize/100+'vw,32px)'
@@ -811,16 +851,18 @@ function appearance(p){
  }
  if(first){
   first=false
-  if(p.boot)splash(true)
-  setTimeout(async()=>{let m=await call('monitor');if(m?.free<2)error('Мало места на диске · '+m.free+' ГБ')},1700)
+  setTimeout(async()=>{let m=await request('monitor',null);if(m?.free<2)error('Мало места на диске · '+m.free+' ГБ')},1700)
  }
 }
 function detail(g){
  const wall=$('#wall')
- const src=state.prefs.quality!=='eco'&&!state.current&&(g?.wall||(!$('#movie').hidden?'':state.background||g?.image))
+ const src=!state.current&&(g?.wall||(!$('#movie').hidden?'':state.background||(state.prefs.quality==='high'&&g?.image)))
+ if(wall._last!==src){
+ wall._last=src
  wall.style.backgroundImage=src?'url("'+src+'")':'none'
  wall.style.opacity=src?(g?.wall||state.background?'.87':'.38'):'0'
- wall.style.filter=g?.wall||state.background?'none':'blur(24px)'
+ wall.style.filter=g?.wall||state.background?'none':'blur(10px)'
+ }
  if(g){
   if(g.missing)$('p').textContent='Файл не найден · Измените путь через F2'
   else if(g.review)$('p').textContent='Проверьте команду запуска через F2'
@@ -846,7 +888,8 @@ let scrollFrame
 function scrollRail(x,y,moving){
  cancelAnimationFrame(scrollFrame)
  const left=rail.scrollLeft,top=rail.scrollTop
- const duration=state.prefs.motion==='fast'?155:305
+ const duration=state.prefs.motion==='fast'?90:155
+ if(left===Math.max(x,0)&&top===y)return
  const start=performance.now(),step=1000/state.prefs.fps
  let last=-Infinity
  function draw(now){
@@ -916,6 +959,10 @@ function hero(g){
   if(g.kind==='web')$('p').textContent=g.review?'Проверьте ссылку через F2':duration(g.seconds)+'   ·   '+g.domain+'   ·   '+(g.description||'Откроется в браузере')
   else if(g.builtin)$('p').textContent=duration(g.seconds)+'   ·   '+(g.description||(g.id==='universe'?'Открыть веб-приложение':g.id==='chip8'?'Открыть программу .ch8':'Рекорд · '+g.best))
   else if(!g.missing&&!g.review&&g.last&&!g.description)$('p').textContent=duration(g.seconds)+'   ·   Последний запуск '+new Date(g.last*1000).toLocaleDateString('ru')
+ }
+ if(g&&!g.builtin&&g.kind!=='web'&&!state.current&&!g.review&&!g.missing){
+  const mode=g.mode&&g.mode!=='inherit'?g.mode:state.prefs.mode
+  $('small').textContent+='   /   '+modeNames[mode]
  }
  const play=state.current?'К игре':filtered?'Все игры':g?(g.review||g.missing?'Изменить':g.kind==='web'?'Открыть сайт':['universe','chip8'].includes(g.id)?'Открыть':'Играть'):'Добавить игру'
  const primary=actionButton(play,activate,state.current?'play':filtered?'row':g?(g.review||g.missing?'pencil':g.kind==='web'?'globe':'play'):'add','primary')
@@ -1023,7 +1070,7 @@ function windowOptions(obj){
 }
 
 function extras(){
- show('Оформление и запуск')
+ show('Оформление и запуск');dialog.className='extras16'
  const p={...state.prefs}
  function cycle(label,key,values){
   const b=button('',()=>b.cycle(1))
@@ -1034,12 +1081,12 @@ function extras(){
   b.cycle(0);line(label,b)
  }
  cycle('Размер текста, %','uiSize',[90,100,110,120])
- cycle('Живые обложки','animated',[false,true])
+ cycle('Анимация обложек','animated',[false,true])
  cycle('FPS в аркадах','showFps',[false,true])
  cycle('Количество копий','copies',[3,5,10,20])
  if(state.modern)cycle('Веб-игры в окне Edge','webApp',[false,true])
  else note('Сайты открываются в системном браузере.')
- choice('Применить',()=>update('prefs',p),'primary').focus()
+ choice('Сохранить',()=>update('prefs',p),'primary').focus()
  const start=dialog.lastChild
  choice('Выбрать фото профиля',()=>update('themeFile','photo'))
  choice('Обои библиотеки',()=>update('themeFile','background'))
@@ -1051,6 +1098,17 @@ function extras(){
  while(start.nextElementSibling)actions.append(start.nextElementSibling)
  dialog.append(actions)
  choice('Назад',menu)
+ for(const entry of [...actions.children,dialog.lastChild]){
+  const go=entry.onclick
+  entry.onclick=async()=>{
+   if(Object.keys(p).some(k=>p[k]!==state.prefs[k])){
+    const result=await call('prefs',p)
+    if(!result)return
+    state=result;render(items[index]?.id)
+   }
+   go()
+  }
+ }
 }
 function arrange(){
  const ids=state.games.map(g=>g.id),list=[...new Set([...(state.order||[]).filter(id=>ids.includes(id)),...ids])]
@@ -1091,7 +1149,7 @@ async function saves(id){
  choice('Назад',()=>edit(g))
 }
 function health(){
- show('Обслуживание · 0.15'+(state.safe?' · Безопасный режим':''))
+ show('Обслуживание · 0.17'+(state.safe?' · Безопасный режим':''))
  dialog.className='maintenance'
  const report=note('Безопасный запуск — Safe.cmd. Перед откатом восстановите библиотеку старой версии по инструкции в README.txt.')
  report.style.whiteSpace='pre-wrap';report.style.overflowWrap='anywhere'
@@ -1141,7 +1199,10 @@ function updateTimer(){
 $('#stopWeb').onclick=()=>update('stopWeb')
 setInterval(updateTimer,1000)
 function coverStyle(img,g){
- const z=Number(g.zoom||100),mask=g.shape||'original'
+ const mask=g.shape||'original'
+ const compact=mask==='original'&&g.fit!=='cover'&&!g.builtin
+ const z=Number(g.zoom||100)*(compact ? .73 : 1)
+ img.classList.toggle('compactIcon',compact)
  const shapes={star:'polygon(50% 0,62% 34%,99% 36%,70% 58%,80% 96%,50% 74%,20% 96%,30% 58%,1% 36%,38% 34%)',hex:'polygon(25% 3%,75% 3%,100% 50%,75% 97%,25% 97%,0 50%)',diamond:'polygon(50% 0,100% 50%,50% 100%,0 50%)'}
  img.style.objectFit=g.fit||'contain'
  img.style.clipPath=shapes[mask]||'none'
@@ -1153,7 +1214,7 @@ function coverStyle(img,g){
   img.style.setProperty('--icon-side',10.5*z/100+'vh')
   img.classList.add('shaped')
  }else img.classList.remove('shaped')
- img.style.top=(100-z)/2+'%'
+ img.style.top=((100-z)/2-(compact?6:0))+'%'
 }
 function design(obj,src,exe){
  const panel=document.createElement('div');panel.className='studio'
@@ -1161,11 +1222,16 @@ function design(obj,src,exe){
  const pic=document.createElement('img');box.append(pic)
  const tools=document.createElement('div');panel.append(box,tools);dialog.append(panel)
  function draw(){pic.src=obj.image||src||'';pic.hidden=!obj.image&&!src;coverStyle(pic,obj)}
- function picture(value){obj.image=value;obj.blank=!value;draw()}
+ function picture(value){obj.image=value;obj.blank=!value;trim.disabled=!value;draw()}
  const browse=button('Из файла',async()=>{const v=await call('pick','image');if(v)picture(v)})
  const auto=button('Из EXE',async()=>{const v=await call('icon',exe.value);if(v)picture(v)})
+ const trim=button('Убрать поля',async()=>{
+  const value=await call('trimIcon',obj.image)
+  if(value)picture(value)
+ })
+ trim.disabled=!obj.image
  auto.hidden=!exe
- tools.append(line(browse,auto,button('Сброс',()=>picture(''))))
+ tools.append(line(browse,auto,trim,button('Сброс',()=>picture(''))))
  function cycle(text,key,values,initial){
   const b=button('',()=>b.cycle(1)),keys=Object.keys(values)
   obj[key]=obj[key]??initial
@@ -1202,7 +1268,7 @@ function removeGame(g){
 }
 function gameDesign(g){
  show('Оформление · '+g.name)
- const obj={id:g.id,...(g.builtin?state.owned[g.id]:g)}
+ const obj={id:g.id,builtin:!!g.builtin,...(g.builtin?state.owned[g.id]:g)}
  design(obj,g.builtin?Arcade.art(g.id):'')
  if(g.builtin)choice('Открыть в магазине',()=>Arcade.shop(g.id))
  else choice('Изменить параметры запуска',()=>edit(g))
@@ -1228,6 +1294,8 @@ function portrait(){
  const level=Math.floor(xp/500)+1
  const rank=['Новичок','Искатель','Пилот','Мастер','Чемпион','Легенда'][Math.min(5,Math.floor(Math.sqrt(xp/160)))]
  show('Профиль игрока');dialog.className='portrait'
+ const leaveProfile=button('‹  Назад',closeDialog,'profileExit')
+ dialog.firstChild.append(leaveProfile)
  const banner=document.createElement('div');banner.className='passport'
  banner.innerHTML='<b></b><div><h3></h3><strong></strong><span></span><div class="meter"><i></i></div></div>'
  const avatar=banner.firstChild

@@ -1023,6 +1023,9 @@ const Arcade=(()=>{
   root.innerHTML='<div class="cabinet"><div class="gamebar"><b></b><button>Пауза</button></div><div class="playfield"><canvas width="480" height="270"></canvas><div class="pauseBox" hidden></div></div><div class="commands"></div></div>'
   root.querySelector('.gamebar b').textContent=current().name
   root.querySelector('.gamebar button').onclick=()=>pause()
+  const exit=button('×  NOVA',()=>{if(!pending&&run){pause();finish()}},'exitGame')
+  exit.title='Закрыть игру и вернуться в библиотеку'
+  root.querySelector('.gamebar').append(exit)
   root.querySelector('.commands').textContent=gameHelp(meta[id].help)+'     Esc / '+padHint('back','B')+'   Меню'
   canvas=root.querySelector('canvas');ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false
   root.querySelector('.gamebar button').focus()

@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import QApplication as Application, QFileDialog, QWidget, Q
 from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEnginePage, QWebEngineSettings
 from PyQt5.QtWebChannel import QWebChannel
 from PyQt5.QtGui import QColor, QDesktopServices
-from PyQt5.QtCore import QUrl
+from PyQt5.QtCore import QUrl, QPoint
 import weblinks
 
 
@@ -34,9 +34,101 @@ class LocalPage(QWebEnginePage):
 
 
 class Bridge(QObject):
+    # Send each unchanged artwork string just once per page, even for owned games.
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.sent={}
+        self.serial=0
+
+    def encode(self,result):
+        if not isinstance(result,dict) or 'games' not in result:
+            return result
+        active={}
+        added={}
+        def pack(record):
+            out=record.copy()
+            for field in ('wall','image','logo','background','photo'):
+                data=record.get(field)
+                if not isinstance(data,str) or not data.startswith('data:image/'):
+                    continue
+                key=self.sent.get(data) or active.get(data)
+                if not key:
+                    self.serial+=1
+                    key=str(self.serial)
+                    added[key]=data
+                active[data]=key
+                out[field]={'asset':key}
+            return out
+        snapshot=pack(result)
+        snapshot['games']=[pack(g) for g in result['games']]
+        snapshot['owned']={k:pack(g) for k,g in result.get('owned',{}).items()}
+        snapshot['_assets']=added
+        self.sent=active
+        return snapshot
+
     @pyqtSlot(str, str, result=str)
     def request(self, op, payload):
-        return json.dumps(self.parent().api.request(op, json.loads(payload)), ensure_ascii=False)
+        if op=='initial':
+            self.sent.clear()
+            op='get'
+        return json.dumps(self.encode(self.parent().api.request(op, json.loads(payload))),ensure_ascii=False)
+
+
+class GameExitButton(QPushButton):
+    """Two clicks to request a normal close. Never activate the overlay."""
+    def __init__(self,callback,parent=None):
+        super().__init__(parent)
+        if parent is None:
+            self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint |
+                                Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
+            self.setAttribute(Qt.WA_ShowWithoutActivating)
+            self.setAttribute(Qt.WA_TranslucentBackground)
+            self.setAttribute(Qt.WA_QuitOnClose,False)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setFixedSize(94,31)
+        self.setStyleSheet("""
+            QPushButton {background:#292445;color:#f6f3ff;border:1px solid #aa94ff;
+                         border-radius:10px;font: bold 13px "Segoe UI";}
+            QPushButton:hover {background:#564780;}
+            QPushButton[armed="true"] {background:#842f50;border-color:#ff9eb2;}
+        """)
+        self.setToolTip('Закрыть игру и вернуться в NOVA. Нажмите дважды для подтверждения.')
+        self.action=callback
+        self.expiry=QTimer(self)
+        self.expiry.setSingleShot(True)
+        self.expiry.timeout.connect(self.reset)
+        self.clicked.connect(self.press_exit)
+        self.reset()
+
+    def nativeEvent(self,kind,message):
+        if sys.platform=='win32' and self.isWindow():
+            msg=w.MSG.from_address(int(message))
+            if msg.message==0x0021:  # WM_MOUSEACTIVATE: accept the click without taking focus.
+                return True,3
+        return super().nativeEvent(kind,message)
+
+    def display(self,armed):
+        self.setText('Закрыть?' if armed else '×  NOVA')
+        self.setProperty('armed',armed)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def reset(self):
+        self.expiry.stop()
+        self.display(False)
+
+    def hideEvent(self,event):
+        self.reset()
+        super().hideEvent(event)
+
+    def press_exit(self):
+        if not self.expiry.isActive():
+            self.display(True)
+            self.expiry.start(3500)
+            return
+        self.reset()
+        self.action()
 
 
 class Desktop(QWebEngineView):
@@ -47,22 +139,26 @@ class Desktop(QWebEngineView):
         super().__init__()
         self.api = api
         self.timer_save=QTimer(self)
-        self.timer_save.timeout.connect(api.checkpoint)
+        self.timer_save.timeout.connect(self.save_time)
         self.timer_save.start(30000)
         self.stop = threading.Event()
         self.game=None
+        self.exit_target=None
+        self.exit_button=GameExitButton(self.exit_to_library)
+        self.exit_timer=QTimer(self)
+        self.exit_timer.timeout.connect(self.track_exit)
         self.host=None
         self.host_active=False
         self.hotkey=False
         self.mirror=self.lens=None
         self.poll=QTimer(self)
-        self.poll.setInterval(300)
+        self.poll.setInterval(200)
         self.poll.timeout.connect(self.detect)
         self.webform=None
         self.form_poll=QTimer(self)
         self.form_poll.setInterval(350)
         self.form_poll.timeout.connect(self.check_website)
-        self.setWindowTitle('NOVA 0.15')
+        self.setWindowTitle('NOVA 0.17')
         area=Application.primaryScreen().availableGeometry()
         self.setMinimumSize(min(640,area.width()),min(400,area.height()))
         self.resize(min(1000,area.width()),min(640,area.height()))
@@ -86,8 +182,23 @@ class Desktop(QWebEngineView):
         bootstrap = bytes(resource.readAll()).decode('utf8') + """
 let request
 new QWebChannel(qt.webChannelTransport, channel=>{
+ let assets=new Map(),initial=true
  request=(op,arg)=>new Promise(resolve=>{
-  channel.objects.nova.request(op,JSON.stringify(arg),data=>resolve(JSON.parse(data)))
+  if(initial&&op==='get'){op='initial';initial=false}
+  channel.objects.nova.request(op,JSON.stringify(arg),data=>{
+   const r=JSON.parse(data)
+   if(r?._assets){
+    const next=new Map()
+    for(const row of [r,...r.games,...Object.values(r.owned)]){
+     for(const field of ['wall','image','logo','background','photo']){
+      const id=row[field]?.asset
+      if(id){row[field]=r._assets[id]||assets.get(id);next.set(id,row[field])}
+     }
+    }
+    assets=next;delete r._assets
+   }
+   resolve(r)
+  })
  })
  refresh()
 })
@@ -106,6 +217,12 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             from pad import listen
             threading.Thread(target=listen,args=(self,self.api),daemon=True).start()
 
+    def save_time(self):
+        try:
+            self.api.checkpoint()
+        except OSError:
+            self.execute("error('Не удалось сохранить время. Проверьте место на диске.')")
+
     def closeEvent(self, event):
         try:
             self.release()
@@ -114,7 +231,10 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             QMessageBox.warning(self,'NOVA',str(exc))
             return
         self.stop_website()
-        self.api.checkpoint(True)
+        try:
+            self.api.checkpoint(True)
+        except OSError as exc:
+            QMessageBox.warning(self,'NOVA','Не удалось сохранить последнее время игры. '+str(exc))
         if self.api.remote:
             self.api.remote.stop.set()
         self.stop.set()
@@ -166,11 +286,74 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         if self.game:
             self.release()
         self.game=GameWindow(pid,config)
+        self.exit_timer.start(250)
         self.hotkey=bool(c.windll.user32.RegisterHotKey(w.HWND(int(self.winId())),417,0x4006,0x79))
         if config['mode']=='classic':
             self.minimize()
         if config['mode']!='classic' or config['size']!='native':
             self.poll.start()
+
+    def track_exit(self):
+        g=self.game
+        if not g or not self.api.current or self.api._pid!=g.pid:
+            self.exit_timer.stop()
+            self.exit_button.hide()
+            self.exit_target=None
+            return
+        if self.exit_timer.interval()!=250:
+            self.exit_timer.setInterval(250)
+        target=g.external_target()
+        if not target:
+            self.exit_button.hide()
+            self.exit_target=None
+            return
+        if self.exit_target!=target.value:
+            self.exit_button.reset()
+            self.exit_target=target.value
+        try:
+            x,y,width,height=g.rect(target)
+        except OSError:
+            self.exit_button.hide()
+            return
+        screen=Application.screenAt(QPoint(x+width//2,y+height//2)) or Application.primaryScreen()
+        area=screen.geometry()
+        # Keep the button away from the native caption and the taskbar.
+        left=max(area.left(),x)
+        right=min(area.right()+1,x+width)
+        top=max(area.top(),y)
+        bottom=min(area.bottom()+1,y+height)
+        b=self.exit_button
+        if right-left<b.width()+18 or bottom-top<85:
+            b.hide()
+            return
+        inset=42 if g.u.GetWindowLongW(target,-16)&0x00c00000 else 12
+        pos=QPoint(right-b.width()-12,top+inset)
+        if b.pos()!=pos:
+            b.move(pos)
+        if not b.isVisible():
+            b.show()
+            b.raise_()
+
+    def exit_to_library(self,embedded=False):
+        g=self.game
+        if not g or not self.api.current or self.api._pid!=g.pid:
+            return
+        try:
+            if embedded:
+                if not self.host_active or not g.parent:
+                    return
+                g.request_close(g.hwnd)
+            else:
+                target=g.external_target()
+                if not target or target.value!=self.exit_target:
+                    return
+                g.request_close(target)
+                self.exit_button.hide()
+                self.exit_timer.start(1200)
+        except OSError as exc:
+            self.open_menu()
+            self.execute('error('+json.dumps(str(exc))+')')
+        # Library._wait restores NOVA after the game has finished saving.
 
     def nativeEvent(self,kind,message):
         if sys.platform=='win32':
@@ -189,6 +372,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         self.host=QWidget(self)
         self.host.setAttribute(Qt.WA_NativeWindow)
         self.host.setStyleSheet('background:#0c0e21;color:white;font:14px "Segoe UI";')
+        self.host_exit=GameExitButton(lambda:self.exit_to_library(True),self.host)
         self.toolbar=QPushButton('‹  Меню NOVA',self.host)
         self.toolbar.setStyleSheet('background:#423875;border-radius:7px;font-weight:bold;')
         self.toolbar.clicked.connect(self.open_menu)
@@ -206,6 +390,8 @@ new QWebChannel(qt.webChannelTransport, channel=>{
     def arrange(self):
         if self.host:
             self.host.setGeometry(self.rect())
+            self.host_exit.move(self.width()-106,6)
+            self.hint.resize(max(0,self.width()-290),33)
             self.surface.setGeometry(0,43,self.width(),max(1,self.height()-43))
 
     def resizeEvent(self,event):
@@ -219,7 +405,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         if self.game and self.host_active and not self.isMinimized():
             try:
                 self.game.layout()
-            except OSError as exc:
+            except (OSError,ValueError) as exc:
                 self.fallback(str(exc))
 
     def start_mirror(self,g):
@@ -260,26 +446,39 @@ new QWebChannel(qt.webChannelTransport, channel=>{
                 g.u.GetForegroundWindow.restype=w.HWND
                 self.lens.setVisible(g.u.GetForegroundWindow()==g.hwnd.value and not g.u.IsIconic(g.hwnd))
             return
-        if self.host_active:
+        if g.parent:
             if not g.ours(g.hwnd):
-                self.fallback('Игра сменила окно')
-            return
-        if g.hwnd and g.parent:
+                try:
+                    self.retry_inside()
+                except OSError as exc:
+                    self.fallback(str(exc))
+            elif self.host_active and not self.isMinimized():
+                try:
+                    g.keep_inside()
+                except OSError as exc:
+                    self.fallback(str(exc))
             return
         if time.monotonic()>g.deadline:
-            self.fallback('Главное окно не найдено за 25 секунд')
+            self.fallback('Включите оконный режим игры и повторите встраивание' if g.waiting_windowed else 'Главное окно игры не найдено')
             return
         try:
             if not g.find():
+                return
+            if g.config['mode']=='inside' and not g.windowed():
+                if not g.waiting_windowed:
+                    g.waiting_windowed=True
+                    self.execute("error('Переключите игру в оконный режим (обычно Alt+Enter). NOVA повторит встраивание.')")
                 return
             self.poll.stop()
             if g.config['mode']=='inside':
                 self.show()
                 self.raise_()
                 self.activateWindow()
+                self.setWindowOpacity(1)
                 self.build_host()
                 g.attach(int(self.surface.winId()))
                 self.host_active=True
+                self.exit_button.hide()
                 self.poll.start()
             elif g.config['mode']=='above' and g.config.get('mirror')=='on':
                 self.start_mirror(g)
@@ -287,6 +486,16 @@ new QWebChannel(qt.webChannelTransport, channel=>{
                 g.attach()
         except (OSError,ValueError) as exc:
             self.fallback(str(exc))
+
+    def retry_inside(self):
+        if not self.game or not self.api.current or self.api.safe:
+            return
+        g=self.game
+        config=dict(g.config,mode='inside',mirror='off')
+        self.detach()
+        self.game=GameWindow(g.pid,config)
+        self.setWindowOpacity(1)
+        self.poll.start()
 
     def fallback(self,text):
         self.poll.stop()
@@ -311,6 +520,9 @@ new QWebChannel(qt.webChannelTransport, channel=>{
     def release(self):
         self.poll.stop()
         self.detach()
+        self.exit_timer.stop()
+        self.exit_button.hide()
+        self.exit_target=None
         self.game=None
         if self.hotkey:
             c.windll.user32.UnregisterHotKey(w.HWND(int(self.winId())),417)
@@ -353,6 +565,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             self.lens.hide()
         if not self.api.current:
             self.release()
+        self.exit_button.hide()
         if self.host:
             self.host_active=False
             self.host.hide()

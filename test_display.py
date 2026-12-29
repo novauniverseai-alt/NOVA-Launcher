@@ -72,3 +72,53 @@ class Host(TestCase):
         with self.assertRaises(OSError):
             self.g.attach(55)
         self.u.SetWindowLongW.assert_not_called()
+
+    def test_child_position_uses_parent_coordinates(self):
+        self.g.attach(55)
+        self.u.SetWindowPos.reset_mock()
+        self.u.IsIconic.return_value=False
+        self.g.rect=lambda h,client=False: (0,0,1000,700) if h!=11 else (280,260,640,480)
+        def translate(parent,point):
+            point._obj.x-=100
+            point._obj.y-=150
+            return True
+        self.u.ScreenToClient.side_effect=translate
+        self.g.keep_inside()
+        self.u.SetWindowPos.assert_not_called()
+        self.u.ScreenToClient.side_effect=lambda h,p:True
+        self.g.keep_inside()
+        args=self.u.SetWindowPos.call_args.args
+        self.assertEqual(args[2:6],(180,110,640,480))
+        self.assertEqual(args[6]&0x14,0x14)
+
+    def test_ignore_game_that_stopped_responding(self):
+        self.g.attach(55)
+        self.u.SetWindowPos.reset_mock()
+        self.u.IsHungAppWindow.return_value=True
+        self.g.keep_inside()
+        self.u.SetWindowPos.assert_not_called()
+
+    def test_exit_targets_foreground_game_only(self):
+        g=self.g
+        g.ours=lambda h:h.value==11
+        self.u.GetForegroundWindow.return_value=11
+        self.u.IsIconic.return_value=False
+        self.u.GetWindow.return_value=None
+        self.u.GetWindowLongW.return_value=0
+        target=g.external_target()
+        self.assertEqual(target.value,11)
+        g.request_close(target)
+        self.u.PostMessageW.assert_called_once_with(target,16,0,0)
+        self.u.GetForegroundWindow.return_value=21
+        self.assertIsNone(g.external_target())
+        g.ours=lambda h:False
+        with self.assertRaises(OSError):
+            g.request_close(target)
+        self.u.PostMessageW.assert_called_once()
+
+    def test_no_exit_overlay_on_owned_dialog(self):
+        self.u.GetForegroundWindow.return_value=11
+        self.g.ours=lambda h:True
+        self.u.IsIconic.return_value=False
+        self.u.GetWindow.return_value=42
+        self.assertIsNone(self.g.external_target())
