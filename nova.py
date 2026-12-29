@@ -42,7 +42,7 @@ def credits(owned,days=None):
 GAME_ENV = os.environ.copy()
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.getenv('LOCALAPPDATA', Path.home())) / 'NOVA'
-DEFAULT = dict(devices={},copies=5,uiSize=100,showFps=False,webApp=False,animated=True,slots={},mode='classic',scale='native',arcadeMode='inside',arcadeScale=100,full=True, motion='normal', color='#aa93ff', swap=False, dead=45, sort='recent', pad=True,
+DEFAULT = dict(devices={},copies=5,uiSize=100,showFps=False,webApp=False,miniBrowser=False,animated=True,slots={},mode='classic',scale='native',arcadeMode='inside',arcadeScale=100,full=True, motion='normal', color='#aa93ff', swap=False, dead=45, sort='recent', pad=True,
                theme='galaxy',quality='standard',layout='row',sound=True,rumble=False,
                idle=5,buttons={},center=[0,0],cursor=False,overlay=False,boot=True, fps=30)
 
@@ -112,7 +112,7 @@ class Library:
                 self.path.write_text(json.dumps(self.state),'utf8')
                 (directory/'repair.log').write_text('Восстановлена предыдущая копия библиотеки','utf8')
             before=directory/'library-before-0.16.json'
-            if self.state.get('version') not in ('0.16','0.17') and not before.exists():
+            if self.state.get('version') not in ('0.16','0.17','0.18') and not before.exists():
                 import shutil
                 shutil.copyfile(self.path,before)
             original=directory/'library-before-0.13.json'
@@ -150,7 +150,7 @@ class Library:
         self.clock=None
 
     def _commit(self, **changes):
-        updated = {**self.state, **changes, 'version':'0.17'}
+        updated = {**self.state, **changes, 'version':'0.18'}
         if 'others' not in changes:
             before=self.state['games']+list(self.state.get('owned',{}).values())
             after=updated['games']+list(updated.get('owned',{}).values())
@@ -268,7 +268,10 @@ class Library:
 
     def web_start(self,key,url):
         self.checkpoint(True)
-        if self.state['prefs']['webApp'] and not self.safe and sys.platform=='win32' and sys.getwindowsversion().major>=10:
+        self.webproc=None
+        if self.state['prefs']['miniBrowser'] and not self.safe:
+            window.open_browser(url,key)
+        elif self.state['prefs']['webApp'] and not self.safe and sys.platform=='win32' and sys.getwindowsversion().major>=10:
             self.webproc=console.edge(url,self.path.parent/('Edge-'+self.state['player']['id']),GAME_ENV)
         else:
             window.open_web(url)
@@ -335,6 +338,11 @@ class Library:
 
     def request(self, op, arg=None):
         try:
+            if op=='browser':
+                if self.safe or self.current or self.arcade:
+                    raise ValueError('Браузер доступен из библиотеки в обычном режиме')
+                window.open_browser(weblinks.address(arg) if arg else '')
+                return True
             if op=='release':
                 if self.safe:
                     raise ValueError('Недоступно в безопасном режиме')

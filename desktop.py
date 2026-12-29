@@ -144,6 +144,7 @@ class Desktop(QWebEngineView):
         self.stop = threading.Event()
         self.game=None
         self.exit_target=None
+        self.exit_seen=0
         self.exit_button=GameExitButton(self.exit_to_library)
         self.exit_timer=QTimer(self)
         self.exit_timer.timeout.connect(self.track_exit)
@@ -155,10 +156,11 @@ class Desktop(QWebEngineView):
         self.poll.setInterval(200)
         self.poll.timeout.connect(self.detect)
         self.webform=None
+        self.browser=None
         self.form_poll=QTimer(self)
         self.form_poll.setInterval(350)
         self.form_poll.timeout.connect(self.check_website)
-        self.setWindowTitle('NOVA 0.17')
+        self.setWindowTitle('NOVA 0.18')
         area=Application.primaryScreen().availableGeometry()
         self.setMinimumSize(min(640,area.width()),min(400,area.height()))
         self.resize(min(1000,area.width()),min(640,area.height()))
@@ -240,6 +242,26 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         self.stop.set()
         super().closeEvent(event)
 
+    def open_browser(self,address='',game_key=None):
+        from minibrowser import MiniBrowser
+        if self.browser is not None:
+            self.browser.raise_()
+            return
+        self.browser=MiniBrowser(self,address,game_key)
+        self.execute('browserVisible(true)')
+
+    def close_browser(self):
+        view,self.browser=self.browser,None
+        if not view:
+            return
+        view.view.stop()
+        view.hide()
+        view.deleteLater()
+        self.setFocus()
+        self.execute('browserVisible(false)')
+        if view.game_key and self.api.clock and self.api.clock[0]==view.game_key:
+            self.execute("update('stopWeb')")
+
     def open_web(self,address):
         url=QUrl.fromEncoded(weblinks.address(address).encode('ascii'),QUrl.StrictMode)
         if not url.isValid() or url.scheme() not in ('http','https') or not QDesktopServices.openUrl(url):
@@ -286,7 +308,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         if self.game:
             self.release()
         self.game=GameWindow(pid,config)
-        self.exit_timer.start(250)
+        self.exit_timer.start(160)
         self.hotkey=bool(c.windll.user32.RegisterHotKey(w.HWND(int(self.winId())),417,0x4006,0x79))
         if config['mode']=='classic':
             self.minimize()
@@ -300,21 +322,31 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             self.exit_button.hide()
             self.exit_target=None
             return
-        if self.exit_timer.interval()!=250:
-            self.exit_timer.setInterval(250)
-        target=g.external_target()
-        if not target:
-            self.exit_button.hide()
-            self.exit_target=None
+        if self.exit_timer.interval()!=160:
+            self.exit_timer.setInterval(160)
+        b=self.exit_button
+        if g.parent:
+            if b.isVisible():
+                b.hide()
             return
-        if self.exit_target!=target.value:
-            self.exit_button.reset()
-            self.exit_target=target.value
+        now=time.monotonic()
+        target=g.external_target(self.exit_target,int(b.winId()))
+        if not target:
+            # The foreground HWND may briefly be NULL or an owned popup.
+            # Never act on a stale window, even during the grace period.
+            if now-self.exit_seen>.65:
+                b.hide()
+                self.exit_target=None
+            return
+        self.exit_target=target.value
         try:
             x,y,width,height=g.rect(target)
         except OSError:
-            self.exit_button.hide()
+            self.exit_target=None
+            if now-self.exit_seen>.65:
+                b.hide()
             return
+        self.exit_seen=now
         screen=Application.screenAt(QPoint(x+width//2,y+height//2)) or Application.primaryScreen()
         area=screen.geometry()
         # Keep the button away from the native caption and the taskbar.
@@ -324,6 +356,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         bottom=min(area.bottom()+1,y+height)
         b=self.exit_button
         if right-left<b.width()+18 or bottom-top<85:
+            self.exit_target=None
             b.hide()
             return
         inset=42 if g.u.GetWindowLongW(target,-16)&0x00c00000 else 12
@@ -333,6 +366,17 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         if not b.isVisible():
             b.show()
             b.raise_()
+        if sys.platform=='win32':
+            # Qt's topmost hint alone can lose the Z-order race to a game.
+            hwnd=w.HWND(int(b.winId()))
+            r=w.RECT()
+            if g.u.GetWindowRect(hwnd,c.byref(r)):
+                center=w.POINT((r.left+r.right)//2,(r.top+r.bottom)//2)
+                g.u.WindowFromPoint.argtypes=[w.POINT]
+                g.u.WindowFromPoint.restype=w.HWND
+                if g.u.WindowFromPoint(center)!=hwnd.value:
+                    # HWND_TOPMOST, SWP_NOMOVE | NOSIZE | NOACTIVATE.
+                    g.u.SetWindowPos(hwnd,w.HWND(-1),0,0,0,0,0x13)
 
     def exit_to_library(self,embedded=False):
         g=self.game
@@ -342,14 +386,11 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             if embedded:
                 if not self.host_active or not g.parent:
                     return
-                g.request_close(g.hwnd)
-            else:
-                target=g.external_target()
-                if not target or target.value!=self.exit_target:
-                    return
-                g.request_close(target)
-                self.exit_button.hide()
-                self.exit_timer.start(1200)
+            elif g.parent or not g.game_foreground(int(self.exit_button.winId())):
+                return
+            g.close_game_windows()
+            self.exit_button.hide()
+            self.exit_timer.start(1200)
         except OSError as exc:
             self.open_menu()
             self.execute('error('+json.dumps(str(exc))+')')
@@ -396,6 +437,8 @@ new QWebChannel(qt.webChannelTransport, channel=>{
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
+        if getattr(self,'browser',None):
+            self.browser.setGeometry(self.rect())
         if getattr(self,'host',None):
             self.arrange()
             if self.host_active:
@@ -544,14 +587,13 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             self.game.focus()
 
     def close_game(self,pid):
-        from pad import close_windows
-        if self.game and self.game.parent:
+        if not self.game or self.game.pid!=pid or not self.api.current:
+            raise OSError('Игра уже закрыта')
+        if self.game.parent:
             self.resume()
-            if self.game.ours(self.game.hwnd) and self.game.u.PostMessageW(self.game.hwnd,16,0,0):
-                return
-            raise OSError('Закройте игру через её меню')
-        close_windows(pid)
-        self.minimize()
+        self.game.close_game_windows()
+        if not self.game.parent:
+            self.minimize()
 
     def minimize(self):
         self.showMinimized()
@@ -579,4 +621,8 @@ new QWebChannel(qt.webChannelTransport, channel=>{
 
     @pyqtSlot(str)
     def execute(self, source):
+        if self.browser and source.startswith(('padInput(','Arcade.direction(')):
+            if source.startswith(('padInput("back",','padInput("menu",')):
+                self.close_browser()
+            return
         self.page().runJavaScript(source)

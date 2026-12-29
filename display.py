@@ -95,15 +95,15 @@ class GameWindow:
             raise OSError('Окно недоступно')
         return coords(rect)
 
-    def find(self):
+    def main_windows(self,include_minimized=False):
         choices=[]
         u=self.u
         @c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
         def visit(raw,_):
             h=w.HWND(raw)
-            if not self.ours(h) or not u.IsWindowVisible(h) or u.GetWindow(h,4) or u.IsIconic(h):
+            if not self.ours(h) or not u.IsWindowVisible(h) or u.GetWindow(h,4) or (not include_minimized and u.IsIconic(h)):
                 return True
-            if u.GetWindowLongW(h,-20)&0x80 or u.IsHungAppWindow(h):
+            if u.GetWindowLongW(h,-20)&0x80 or (not include_minimized and u.IsHungAppWindow(h)):
                 return True
             name=c.create_unicode_buffer(128)
             u.GetClassNameW(h,name,128)
@@ -111,13 +111,17 @@ class GameWindow:
                 return True
             try:
                 _,_,width,height=self.rect(h,True)
-                if width>=96 and height>=72:
+                if (width>=96 and height>=72) or (include_minimized and u.IsIconic(h)):
                     choices.append((width*height,raw))
             except OSError:
                 pass
             return True
         u.EnumWindows(visit,0)
-        raw=max(choices)[1] if choices else None
+        return [w.HWND(raw) for _,raw in sorted(choices,reverse=True)]
+
+    def find(self):
+        choices=self.main_windows()
+        raw=choices[0].value if choices else None
         now=time.monotonic()
         if not raw or raw!=self.candidate:
             self.candidate=raw
@@ -127,19 +131,39 @@ class GameWindow:
             return True
         return False
 
-    def external_target(self):
-        # The foreground window may change between the two clicks.
-        if self.parent:
+    def game_foreground(self,overlay=None):
+        raw=self.u.GetForegroundWindow()
+        return bool(raw and (raw==overlay or self.ours(w.HWND(raw))))
+
+    def external_target(self,previous=None,overlay=None):
+        if self.parent or not self.game_foreground(overlay):
             return None
-        h=w.HWND(self.u.GetForegroundWindow())
-        if (not self.ours(h) or self.u.IsIconic(h) or not self.u.IsWindowVisible(h)
-                or self.u.GetWindow(h,4) or self.u.GetWindowLongW(h,-20)&0x80):
-            return None
-        name=c.create_unicode_buffer(128)
-        self.u.GetClassNameW(h,name,128)
-        if name.value in ('#32770','ConsoleWindowClass','tooltips_class32'):
-            return None
-        return h
+        # Keep a stable anchor while the game changes focus between windows.
+        if previous:
+            h=w.HWND(previous)
+            if (self.ours(h) and self.u.IsWindowVisible(h) and not self.u.IsIconic(h)
+                    and not self.u.GetWindow(h,4)):
+                return h
+        choices=self.main_windows()
+        return choices[0] if choices else None
+
+    def close_game_windows(self):
+        # Snapshot only the game's top-level windows. Never close a new
+        # confirmation dialog created in response to the first WM_CLOSE.
+        targets=self.main_windows(include_minimized=True)
+        if self.parent and self.ours(self.hwnd):
+            targets.insert(0,self.hwnd)
+        if not targets:
+            raise OSError('Окно игры не найдено. Проверьте диалог игры через Alt+Tab.')
+        for h in targets:
+            if self.ours(h) and not self.u.IsWindowEnabled(h):
+                raise OSError('Сначала ответьте на запрос в окне игры.')
+        sent=False
+        for h in targets:
+            if self.ours(h) and self.u.IsWindowEnabled(h):
+                sent=bool(self.u.PostMessageW(h,0x0010,0,0)) or sent
+        if not sent:
+            raise OSError('Игра отклонила запрос. Закройте её через меню игры.')
 
     def request_close(self,h):
         # WM_CLOSE lets the game save or cancel. Do not terminate the process.

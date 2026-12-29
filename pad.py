@@ -243,7 +243,7 @@ def listen(win,api):
                         action=''
                 elif d and (d!=p['d'] or now>p['repeat']):
                     action=action or d
-                    p['repeat']=now+(.36 if d!=p['d'] else .13)
+                    p['repeat']=now+(.25 if d!=p['d'] else (.065 if d in ('left','right') else .105))
                 p['d']=d
                 if prefs['cursor'] and not api.arcade:
                     dx,dy=[int(v/2600) if abs(v)>8500 else 0 for v in axes[2:4]]

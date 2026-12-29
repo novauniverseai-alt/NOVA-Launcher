@@ -32,6 +32,10 @@ class TestSizing(TestCase):
 class Host(TestCase):
     def setUp(self):
         u=self.u=Mock()
+        callback=patch.object(c,'WINFUNCTYPE',c.CFUNCTYPE,create=True)
+        callback.start()
+        self.addCleanup(callback.stop)
+        u.EnumWindows.side_effect=lambda visit,_:visit(11,0)
         u.IsHungAppWindow.return_value=u.IsZoomed.return_value=False
         u.GetWindowLongW.return_value=0x10cf0000
         u.GetParent.return_value=None
@@ -122,3 +126,19 @@ class Host(TestCase):
         self.u.IsIconic.return_value=False
         self.u.GetWindow.return_value=42
         self.assertIsNone(self.g.external_target())
+
+    def test_two_windows_and_confirmation(self):
+        u,g=self.u,self.g
+        u.EnumWindows.side_effect=lambda visit,_:[visit(n,0) for n in (11,12,13,99)]
+        g.ours=lambda h:h.value in (11,12,13)
+        u.GetWindow.side_effect=lambda h,_:11 if h.value==13 else 0
+        u.IsIconic.return_value=False
+        u.GetForegroundWindow.return_value=12
+        self.assertEqual(g.external_target(11).value,11)
+        u.IsWindowEnabled.return_value=False
+        with self.assertRaises(OSError):
+            g.close_game_windows()
+        u.PostMessageW.assert_not_called()
+        u.IsWindowEnabled.return_value=True
+        g.close_game_windows()
+        self.assertEqual(sorted((h.value,msg) for (h,msg,_,_),kw in u.PostMessageW.call_args_list),[(11,16),(12,16)])

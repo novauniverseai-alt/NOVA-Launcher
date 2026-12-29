@@ -44,10 +44,16 @@ def smoke():
             ("document.activeElement.id==='webAddress'","document.getElementById('webAddress').value='example.org/play';dialog.querySelector('.primary').click()"),
             ("items[index]?.kind==='web'&&!dialog.open","activate()"),
             ("items[index]?.plays===1","quickSearch();dialog.querySelector('input').value='example.org';dialog.querySelector('input').dispatchEvent(new Event('input'))"),
-            ("dialog.querySelectorAll('.result').length===1","closeDialog()")
+            ("dialog.querySelectorAll('.result').length===1","closeDialog();openBrowser()"),
+            ("browsing","void 0")
         ]
         def check():
             if not cmds:
+                browser=win.browser
+                if not browser or not browser.profile.isOffTheRecord() or browser.page.webChannel():
+                    app.exit(2)
+                    return
+                browser.leave()
                 app.exit(0)
                 return
             win.page().runJavaScript(cmds[0][0], finish)
