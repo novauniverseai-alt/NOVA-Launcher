@@ -27,5 +27,5 @@ The harness uses a virtual SDL controller and a separate two-window app. It
 checks actual mouse and keyboard messages and an Alt+F4 through WM_CLOSE.
 The virtual Xbox bus API is simulated for the slot retention checks. Test the
 signed bus separately on real Windows. Run `python3 package.py /path/to/win7
-/path/to/output/NOVA-0.18-Bridge-1.1-Win7.zip /tmp/nova-bridge-build` from
+/path/to/output/NOVA-0.19-Win7.zip /tmp/nova-bridge-build` from
 the launcher directory to package both variants and produce the manifest.

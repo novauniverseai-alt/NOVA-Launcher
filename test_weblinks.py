@@ -42,7 +42,8 @@ class Links(TestCase):
         with patch('nova.subprocess.Popen') as popen:
             snap=self.call('play',key)
             popen.assert_not_called()
-        self.window.open_web.assert_called_once_with('https://example.org/level?map=2#play')
+        self.window.open_browser.assert_called_once_with('https://example.org/level?map=2#play',key)
+        self.window.open_web.assert_not_called()
         self.assertIsNone(snap['current'])
         self.assertEqual(snap['games'][0]['plays'],1)
         self.assertFalse(snap['games'][0]['missing'])
@@ -53,7 +54,7 @@ class Links(TestCase):
 
     def test_missing_browser(self):
         key=self.call('save',self.game)['saved']
-        self.window.open_web.side_effect=OSError('Браузер не найден')
+        self.window.open_browser.side_effect=OSError('Браузер не найден')
         self.assertIn('error',self.call('play',key))
         self.assertEqual(self.lib.state['games'][0]['last'],0)
 

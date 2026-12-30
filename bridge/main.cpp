@@ -10,7 +10,12 @@ void Engine::tick(Tick now){
     bool host=h&&GetPropW(h,L"NovaBridgeHost");
     DWORD pid=host?DWORD(uintptr_t(GetPropW(h,L"NovaGamePID"))):0;
     if(h!=focus||gamePID!=pid)change(h,pid);
-    if(!pad)return;
+    readPad(now);
+    selectInput(now);
+    if(!connected()){
+        link.publish(inputError?8:0,{});
+        return;
+    }
     int request=overrideMode?overrideMode:cfg.mode;
     bool required=wantsBus(request,persistent);
     if(!bus.ready||!required)bus.send({},required,now);
@@ -21,7 +26,7 @@ void Engine::tick(Tick now){
     if(!h||panel.dialog)newMode=Paused;
     if(h==win||panel.menu)newMode=Controls;
     if(newMode!=mode){reset();mode=newMode;}
-    readPad(now);state=raw;
+    state=raw;
     shape(state.axes[0],state.axes[1],0,cfg);
     shape(state.axes[2],state.axes[3],1,cfg);
     gate.filter(state);
@@ -60,7 +65,10 @@ void Engine::tick(Tick now){
     }
     unsigned pressed=state.buttons&~previous;previous=state.buttons;
     if(raw.has(Home)){state={};pressed=0;}
-    link.publish(true,mode==Launcher?state:State{});
+    // bit 0 = connected, 1 = not routed to NOVA, 2 = actual input seen,
+    // 3 = failed to open, 4 = passive HID, 5 = deliberately paused.
+    unsigned flags=1|(mode==Launcher?0:2)|(confirmed?4:0)|(fallback?16:0)|(mode==Paused?32:0);
+    link.publish(flags,mode==Launcher?state:State{});
     // Keep the same system controller slot while keyboard/mouse profiles are active.
     Report report{};
     if(mode==Xbox){
@@ -106,6 +114,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             }
             return 0;
         case WM_COMMAND:
+            if(wp==504){engine.close();engine.overrideMode=Auto;engine.bus.retry=0;return 0;}
             if(wp==501)panel.show();
             if(wp==502)DestroyWindow(h);
             if(wp==503){engine.overrideMode=Paused;engine.reset();}
@@ -124,6 +133,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
         HWND other=FindWindowW(L"NOVABridgeWindow",nullptr);
         if(Str(args)==L"--install"){
             MessageBoxW(nullptr,L"Завершите Bridge в трее перед установкой.",title,MB_ICONINFORMATION);
+            return 3;
+        }
+        if(other&&!GetPropW(other,L"NovaBridgeV2")){
+            MessageBoxW(nullptr,L"Открыта старая версия Bridge. Закройте её в трее и запустите NOVA+Bridge.cmd заново.",title,MB_ICONINFORMATION);
             return 3;
         }
         if(other&&Str(args)!=L"--tray"){PostMessageW(other,WM_COMMAND,501,0);SetForegroundWindow(other);}
@@ -158,6 +171,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     win=CreateWindowW(wc.lpszClassName,title,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
         CW_USEDEFAULT,CW_USEDEFAULT,880,550,nullptr,nullptr,instance,nullptr);
     if(!win)return 2;
+    SetPropW(win,L"NovaBridgeV2",HANDLE(1));
     panel.init();taskbar=RegisterWindowMessageW(L"TaskbarCreated");
     icon.cbSize=sizeof(icon);icon.hWnd=win;icon.uID=1;icon.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;
     icon.uCallbackMessage=TRAY;icon.hIcon=wc.hIcon;lstrcpyW(icon.szTip,title);
@@ -211,13 +225,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
             DestroyWindow(win);continue;
         }
 #endif
-        if(precision!=bool(engine.pad)){
-            precision=bool(engine.pad);if(precision)timeBeginPeriod(1);else timeEndPeriod(1);
+        if(precision!=engine.connected()){
+            precision=engine.connected();if(precision)timeBeginPeriod(1);else timeEndPeriod(1);
         }
         if(now>=paint&&IsWindowVisible(win)&&!IsIconic(win)){
-            panel.refresh();paint=now+(engine.pad?40:300);
+            panel.refresh();paint=now+(engine.connected()?40:300);
         }
-        MsgWaitForMultipleObjectsEx(0,nullptr,engine.pad?4:120,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        MsgWaitForMultipleObjectsEx(0,nullptr,engine.connected()?4:120,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     }
     if(precision)timeEndPeriod(1);
     engine.close();SDL_Quit();

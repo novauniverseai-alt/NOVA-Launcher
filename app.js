@@ -1,13 +1,15 @@
 const $=s=>document.querySelector(s), dialog=$('dialog'), rail=$('section'), toast=$('output')
 let state,items=[],index=0,favorites=false,busy=false,timer,padName='',draft
 let connectedPads=[]
-function controller(name,pads=[]){
+const padHealth={waiting:'Нажмите кнопку или отклоните стик',live:'Ввод подтверждён',disabled:'Включите геймпад в F1',unmapped:'Назначьте кнопки',paused:'Пауза в Bridge',inactive:'Ввод направлен в другое окно',error:'Ошибка чтения',offline:'Геймпад не подключён'}
+function controller(name,pads=[],failed=false){
  connectedPads=pads
  for(const key of document.querySelectorAll('footer kbd'))key.textContent=padHint(key.dataset.action,key.dataset.base)
  if(padName&&padName!==name)error('Изменилось подключение геймпада')
  padName=name
- $('#pad').classList.toggle('live',!!name)
- $('#pad').title=name||'Геймпад не подключён'
+ const health=pads.some(p=>p.health==='live')?'live':failed?'error':pads[0]?.health||'offline'
+ $('#pad').dataset.health=health
+ $('#pad').title=(name?name+' · ':'')+padHealth[health]
 }
 function error(msg){
  (dialog.open?dialog:document.body).append(toast)
@@ -203,7 +205,7 @@ function edit(g){
  function explain(){
   open.lastChild.textContent=dialog.dataset.waiting?'Отменить ввод':'Ввести в браузере'
   status.textContent=dialog.dataset.waiting?'Форма открыта на этом компьютере. Передайте адрес в течение 5 минут.':
-   'Способ запуска выбирается в «Оформление и запуск». Не добавляйте ссылки с паролями или ключами доступа.'
+   'Сайт откроется внутри NOVA через iframe. Некоторые сайты запрещают встраивание.'
  }
  block.append(title,line(url),open,status);dialog.append(block)
  explain()
@@ -335,7 +337,8 @@ function settings(){
  option('Размер EXE','scale',sizeNames)
  option('Игры магазина','arcadeMode',{inside:'Внутри NOVA',above:'Панель поверх'})
  option('Масштаб аркады','arcadeScale',{70:'70%',85:'85%',100:'100%'})
- const groups=[['Экран',[0,1,2,3,7,10]],['Система',[8,9,11,14,15,16]],['Геймпад',[4,5,6,12,13]],['Запуск',[17,18,19,20]]]
+ option('Windows 7 · оставить панель задач','compat',yn)
+ const groups=[['Экран',[0,1,2,3,7,10,21]],['Система',[8,9,11,14,15,16]],['Геймпад',[4,5,6,12,13]],['Запуск',[17,18,19,20]]]
  const rows=[...dialog.querySelectorAll('.line')]
  const tabs=line();tabs.className='tabs';dialog.firstChild.after(tabs)
  const launchNote=document.createElement('label')
@@ -432,6 +435,7 @@ function inputAction(a){
 document.onkeydown=e=>{
  if(Arcade.keys(e))return
  if(e.key==='Delete'&&!dialog.open&&items[index]){e.preventDefault();removeGame(items[index]);return}
+ if(e.key==='F7'){e.preventDefault();if(!dialog.open&&state)services();return}
  if(e.key==='F6'){e.preventDefault();if(!dialog.open)openBrowser();return}
  if(e.key==='F5'){e.preventDefault();if(!dialog.open)Arcade.shop();return}
  if(wake()){e.preventDefault();return}
@@ -483,6 +487,44 @@ async function openBrowser(address=''){
  if(await call('browser',address))closeDialog()
 }
 $('#miniBrowser').onclick=()=>openBrowser()
+$('#pad').onclick=controls
+$('#gs').onclick=()=>services()
+function services(selected='steam'){
+ if(!state||busy)return
+ if(state.safe||state.current)return error('Откройте GS из библиотеки в обычном режиме')
+ show('GS · Программы')
+ dialog.className='services'
+ const back=button('Назад',closeDialog)
+ dialog.firstChild.append(back)
+ async function change(slot,op){
+  const paths=await call(op,slot)
+  if(paths){state.gs=paths;services(slot)}
+ }
+ function row(slot,name,subtitle,glyph,open){
+  const item=document.createElement('div')
+  item.className='service '+slot
+  const main=button('',open)
+  const copy=document.createElement('span'),title=document.createElement('b'),detail=document.createElement('span')
+  title.textContent=name;detail.textContent=subtitle;detail.title=subtitle
+  copy.append(title,detail);main.append(icon(glyph),copy)
+  const arrow=icon('arrow');main.append(arrow)
+  item.append(main)
+  if(state.gs?.[slot]){
+   item.append(button('Изменить',()=>change(slot,'gsPick')),button('Отвязать',()=>change(slot,'gsClear')))
+  }
+  dialog.append(item)
+  if(selected===slot)main.focus()
+ }
+ for(const [slot,name,glyph] of [['steam','Steam','pad'],['torrent','Торрент','download']]){
+  const path=state.gs?.[slot]
+  row(slot,name,path||'Выбрать EXE или ярлык Windows',glyph,async()=>{
+   if(!path)return change(slot,'gsPick')
+   if(await call('gsLaunch',slot))closeDialog()
+  })
+ }
+ row('virustotal','VirusTotal','Поиск по ссылке или хешу · iframe','shield',()=>openBrowser('https://www.virustotal.com/gui/home/search'))
+ note('Пути сохраняются в профиле. «Отвязать» убирает ссылку, программа остаётся на компьютере.')
+}
 
 
 
@@ -517,7 +559,7 @@ function menu(){
  const input=document.createElement('input');input.placeholder='Найти игру';input.value=query
  const search=()=>browse('',input.value.trim())
  input.onkeydown=e=>{if(e.key==='Enter'){e.stopPropagation();search()}}
- line(input,button('Найти',search,'primary'),button('Браузер',()=>openBrowser()))
+ line(input,button('Найти',search,'primary'),button('Браузер',()=>openBrowser()),button('GS',()=>services()))
  const actions=[['Магазин',()=>Arcade.shop()],['Добавить сайт',()=>edit({kind:'web'})],['Добавить игру',()=>edit()],['Сканировать папку',scan],['Коллекции',collections],['Случайная игра',randomGame],['Эмуляторы',emulators],['История и награды',stats],['Профили',profiles],['Геймпады',controls],['Система',system],['Перенос игр',transfer],['Оформление и запуск',extras],['Обслуживание',health],['Настройки',settings],['Питание',powerMenu]]
  const symbols=['bag','globe','add','folder','stack','shuffle','pad','chart','user','controls','screen','transfer','stack','screen','settings','power']
  for(let i=0;i<actions.length;i+=2)line(...actions.slice(i,i+2).map(([t,f],j)=>actionButton(t,f,symbols[i+j],'wide')))
@@ -733,7 +775,13 @@ function drivers(initial='auto'){
 function controls(){
  show('Геймпады')
  if(!state.safe)choice('Драйвер Xbox 360   ·   ViGEmBus  ›',()=>drivers())
+ const startBridge=choice('Запустить Bridge 2.0',()=>call('bridgeStart'))
+ startBridge.hidden=true
  const report=note('Поиск устройств…')
+ report.className='padStatus'
+ choice('Переподключить геймпад',async()=>{
+  if(await call('padReset'))error('Повторный поиск… Отпустите кнопки и стики.')
+ })
  report.style.whiteSpace='pre-line'
  const map=document.createElement('div');map.className='padMap';dialog.append(map)
  const lights=[[78,65],[88,44],[68,44],[78,22],[37,23],[49,79],[57,23],[16,29],[63,76],[13,3],[87,3],[29,46],[29,86],[21,66],[37,66]]
@@ -742,8 +790,10 @@ function controls(){
  let signature='',activeId
  async function sample(){
   if(!report.isConnected||!dialog.open)return
-  const r=await request('pads',null)
-  if(!report.isConnected)return
+  const {pads:r,error:failure,bridge}=await request('padStatus',null)
+  startBridge.hidden=state.safe||bridge!=='off'
+  const issue=failure||(bridge==='old'?'Открыта старая версия Bridge. Завершите её в трее и запустите NOVA+Bridge.cmd.':'')
+  if(!report.isConnected||!dialog.open)return
   const key=JSON.stringify(r.map(p=>[p.instance,p.model,p.layout,p.slot]))
   if(signature!==key){
    signature=key;list.textContent=''
@@ -752,19 +802,22 @@ function controls(){
     list.append(button(title,()=>devicePanel(p),'wide'))
    }
   }
-  const pressed=r.find(p=>p.keys.length||p.raw?.pressed.length)
+  const pressed=r.find(p=>p.keys.length||p.raw?.pressed.length||p.axes.some(v=>Math.abs(v)>8500))
   if(pressed)activeId=pressed.instance
   const current=r.find(p=>p.instance===activeId)||r[0],labels=padLabels(current)
   ;[...map.children].forEach((el,k)=>{
    el.textContent=labels[k];el.classList.toggle('lit',!!current?.keys.includes(k))
   })
-  report.textContent=current?[current.name+' · '+layoutNames[current.layout]+' · '+(['Разряжен','Низкий заряд','Средний заряд','Полный заряд','Провод'][current.battery]||'Заряд неизвестен'),
-   current.slot==null?'Выберите «Настроить» и назначьте кнопки.':current.keys.map(k=>labels[k]).join(' ')+'   '+(current.raw?current.raw.pressed.join(' '):current.axes.map(v=>Math.round(v/327.67)).join(' / '))].join('\n'):'Подключите геймпад по USB или Bluetooth'
+  report.dataset.health=issue?'error':current?.health||'offline'
+  report.textContent=(issue?issue+'\n':'')+(current?[current.source+' · '+padHealth[current.health],current.name+' · '+layoutNames[current.layout]+' · '+(['Разряжен','Низкий заряд','Средний заряд','Полный заряд','Провод'][current.battery]||'Заряд неизвестен'),
+   current.slot==null?'Выберите «Настроить» и назначьте кнопки.':current.keys.map(k=>labels[k]).join(' ')+'   '+(current.raw?current.raw.pressed.join(' '):['Левый','Правый'].map((name,i)=>name+' '+current.axes.slice(2*i,2*i+2).map(v=>Math.round(v/327.67)+'%').join(' / ')).join('  ·  '))].join('\n'):'Подключите геймпад по USB или Bluetooth')
   setTimeout(sample,100)
  }
- choice('Проверить кнопки · 10 секунд',()=>{
+ const test=choice('Проверить кнопки · 10 секунд',()=>{
+  if(report.dataset.testing)return
   report.dataset.testing='true'
-  setTimeout(()=>delete report.dataset.testing,10000)
+  test.textContent='Проверка ввода… Управление меню приостановлено'
+  setTimeout(()=>{delete report.dataset.testing;test.textContent='Проверить кнопки · 10 секунд'},10000)
  })
  dialog.querySelector('button').focus()
  line(button('Геймпад 1',()=>padPrefs(0)),button('Геймпад 2',()=>padPrefs(1)))
@@ -1030,6 +1083,8 @@ const symbols={
  controls:'M4 6h7m4 0h5M4 12h3m4 0h9M4 18h9m4 0h3 M11 4h4v4h-4ZM7 10h4v4H7ZM13 16h4v4h-4Z',
  chart:'M4 20V10h4v10ZM10 20V4h4v16ZM16 20V7h4v13Z',
  user:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21q0-6 8-6t8 6',
+ download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+ shield:'M12 2l8 3v6q0 7-8 11-8-4-8-11V5ZM8 11l3 3 5-5',
  screen:'M3 4h18v13H3ZM8 21h8m-4-4v4',
  transfer:'M6 4v16m-4-4 4 4 4-4m8 4V4m-4 4 4-4 4 4',
  settings:'M9 5l1-2h4l1 2 4 2 2 3-1 2 1 3-2 3-4 1-1 2h-4l-1-2-4-1-2-3 1-3-1-2 2-3ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
@@ -1068,7 +1123,7 @@ function hero(g){
   $('p').textContent=filtered?(favorites?'Нажмите Y на карточке игры, чтобы добавить её сюда.':'Сбросьте фильтр или попробуйте другой запрос.'):empty?'Добавьте игру с компьютера или по ссылке.':'Выберите файл EXE или укажите адрес сайта.'
  }else{
   $('small').textContent=[g.platform||'ПК',g.category,g.fav?'★ Избранное':''].filter(Boolean).join('   /   ')
-  if(g.kind==='web')$('p').textContent=g.review?'Проверьте ссылку через F2':g.domain+'   ·   '+(g.description||(state.prefs.miniBrowser?'Мини-браузер':'Откроется в браузере'))
+  if(g.kind==='web')$('p').textContent=g.review?'Проверьте ссылку через F2':g.domain+'   ·   '+(g.description||'Откроется внутри NOVA')
   else if(g.builtin)$('p').textContent=(g.description||(g.id==='universe'?'Открыть веб-приложение':g.id==='chip8'?'Открыть программу .ch8':'Рекорд · '+g.best))
   else if(!g.missing&&!g.review&&g.last&&!g.description)$('p').textContent='Последний запуск '+new Date(g.last*1000).toLocaleDateString('ru')
  }
@@ -1087,10 +1142,6 @@ function hero(g){
   pencil.title='Изменить игру';pencil.setAttribute('aria-label',pencil.title)
   const del=button('×',()=>removeGame(g),'remove15');del.title='Удалить из библиотеки';del.setAttribute('aria-label',del.title)
   actions.append(fav,pencil,del)
-  if(!state.current&&!g.review&&(g.kind==='web'||g.id==='universe')){
-   const mini=actionButton('',()=>openBrowser(g.url||'https://nova-universe-ai.vercel.app/'),'globe')
-   mini.title='Открыть в мини-браузере';mini.setAttribute('aria-label',mini.title);actions.append(mini)
-  }
  }else actions.append(actionButton(filtered?'Поиск':'Поиск в папке',filtered?quickSearch:scan,filtered?'search':'folder'))
  if(empty){
   const choices=[['Магазин',()=>Arcade.shop(),'bag'],['Эмуляторы',emulators,'pad'],['Геймпады',controls,'controls'],['Статистика',stats,'chart']]
@@ -1200,16 +1251,6 @@ function extras(){
  cycle('Анимация обложек','animated',[false,true])
  cycle('FPS в аркадах','showFps',[false,true])
  cycle('Количество копий','copies',[3,5,10,20])
- const modes=['Внешний браузер','Мини-браузер']
- if(state.modern)modes.push('Окно Edge')
- const web=button('',()=>web.cycle(1))
- web.cycle=d=>{
-  const i=(p.miniBrowser?1:p.webApp&&state.modern?2:0)
-  const next=(i+d+modes.length)%modes.length
-  p.miniBrowser=next===1;p.webApp=next===2
-  web.textContent=modes[next]+' ›'
- }
- web.cycle(0);line('Запуск веб-игр',web)
  choice('Сохранить',()=>update('prefs',p),'primary').focus()
  const start=dialog.lastChild
  choice('Выбрать фото профиля',()=>update('themeFile','photo'))
@@ -1273,7 +1314,7 @@ async function saves(id){
  choice('Назад',()=>edit(g))
 }
 function health(){
- show('Обслуживание · 0.18'+(state.safe?' · Безопасный режим':''))
+ show('Обслуживание · 0.19'+(state.safe?' · Безопасный режим':''))
  dialog.className='maintenance'
  const report=note('Безопасный запуск — Safe.cmd. Перед откатом восстановите библиотеку старой версии по инструкции в README.txt.')
  report.style.whiteSpace='pre-wrap';report.style.overflowWrap='anywhere'

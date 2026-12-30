@@ -1,7 +1,27 @@
-#include "input.hpp"
+#include "switch_reports.hpp"
 #include <cassert>
 #include <iostream>
 int main(){
+    State packet{};
+    uint8_t full[]={0x30,0,0,0,0,0,0,8,128,0,8,128};
+    assert(switchReport(full,12,packet)&&!hasInput(packet));
+    assert(!switchReport(full,11,packet));
+    for(int i=0;i<24;i++){
+        constexpr int ids[]={Y,X,B,A,N,N,R,ZR,Minus,Plus,R3,L3,Home,Capture,N,N,Down,Up,Right,Left,N,N,L,ZL};
+        full[3+i/8]=bit(i%8);
+        assert(switchReport(full,12,packet)&&packet.buttons==(ids[i]==N?0:bit(ids[i])));
+        full[3+i/8]=0;
+    }
+    full[6]=255;full[7]=255;full[8]=255;
+    assert(switchReport(full,12,packet)&&packet.axes[0]==1&&packet.axes[1]==-1);
+    uint8_t simple[]={0x3f,0,0,8,0,128,0,128,0,128,0,128};
+    assert(switchReport(simple,12,packet)&&!hasInput(packet));
+    simple[1]=0x82;simple[2]=0x24;simple[3]=7;simple[5]=0;
+    assert(switchReport(simple,12,packet)&&packet.axes[0]==-1);
+    assert(packet.buttons==(bit(A)|bit(ZR)|bit(L3)|bit(Capture)|bit(Up)|bit(Left)));
+    simple[0]=0x81;
+    assert(!switchReport(simple,12,packet));
+    std::cout<<"USB HID 0x30 / 0x3f reports, axes, buttons, invalid data OK\n";
     Config c;float lt=0,rt=0;
     for(int i=0;i<N;i++){
         State s{bit(i)};auto r=makeReport(s,c,.01,lt,rt);

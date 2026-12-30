@@ -61,8 +61,13 @@ def smoke():
             ("!Arcade.active()&&items[index].builtin","edit();document.getElementById('webSource').click()"),
             ("document.activeElement.id==='webAddress'","document.getElementById('webAddress').value='example.org/play';dialog.querySelector('.primary').click()"),
             ("items[index]?.kind==='web'&&!dialog.open","activate()"),
-            ("items[index]?.plays===1","quickSearch();dialog.querySelector('input').value='example.org';dialog.querySelector('input').dispatchEvent(new Event('input'))"),
-            ("dialog.querySelectorAll('.result').length===1","closeDialog();openBrowser()"),
+            ("items[index]?.plays===1&&browsing","void 0"),
+            ("!browsing&&!state.timer","quickSearch();dialog.querySelector('input').value='example.org';dialog.querySelector('input').dispatchEvent(new Event('input'))"),
+            ("dialog.querySelectorAll('.result').length===1","closeDialog();$('#gs').click()"),
+            ("dialog.querySelector('.steam')!==null","inputAction('ok')"),
+            ("!!state.gs?.steam","dialog.querySelector('.torrent button').click()"),
+            ("!!state.gs?.torrent","dialog.querySelector('.steam button:last-child').click()"),
+            ("!state.gs.steam&&!!state.gs.torrent","dialog.querySelector('.virustotal button').click()"),
             ("browsing","void 0")
         ]
         def check():
@@ -71,21 +76,26 @@ def smoke():
                 if not browser or not browser.profile.isOffTheRecord() or browser.page.webChannel():
                     app.exit(2)
                     return
+                assert browser.address.text()=='https://www.virustotal.com/gui/home/search'
                 browser.leave()
                 app.exit(0)
                 return
             win.page().runJavaScript(cmds[0][0], finish)
         def finish(ok):
             if ok:
-                win.page().runJavaScript(cmds.pop(0)[1])
+                condition,command=cmds.pop(0)
+                if 'plays===1' in condition:
+                    assert win.browser.address.text()=='https://example.org/play'
+                    win.browser.leave()
+                win.page().runJavaScript(command)
             QTimer.singleShot(120,check)
         QTimer.singleShot(1000,check)
-        QTimer.singleShot(8500,lambda:app.exit(1))
+        QTimer.singleShot(14000,lambda:app.exit(1))
         result=app.exec_()
         if result or cmds:
             raise RuntimeError('Incomplete Qt checks: '+str(cmds))
         assert all(c.args[0] in ("auto","poll") for c in api.driver_manager.request.call_args_list)
-        assert opened==['https://example.org/play']
+        assert not opened
         assert nova.Library(folder).state['games'][-1]['url']=='https://example.org/play'
         print('Qt bridge and UI OK')
 

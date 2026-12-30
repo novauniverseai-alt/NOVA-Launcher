@@ -525,3 +525,30 @@ dialog.drivers[open]{width:38em}
 .drivers .busActions button:last-child:nth-child(odd){grid-column:span 2}
 .drivers .wide{margin:.85em 0 0}
 @media(max-height:500px){dialog.drivers[open]{padding:.85em}.drivers .busCard{padding:.68em}.drivers p{margin:.6em 0}}
+
+/* NOVA 0.19 */
+header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-column-gap:1.2vw;font-size:min(1em,1.54vw)}
+header nav{position:static;transform:none;white-space:nowrap}
+#brand{max-width:100%;min-width:0}
+#gs{letter-spacing:.06em;color:var(--accent);font-weight:800}
+#pad{padding:.38em;opacity:1;color:#ff949e}
+#pad[data-health],.padStatus{color:#ffda90}
+#pad[data-health=live],.padStatus[data-health=live]{color:#86f4c6}
+#pad[data-health=offline],.padStatus[data-health=offline]{color:#ff949e}
+#pad[data-health=error],.padStatus[data-health=error]{color:#cb94ff}
+.padStatus{font-variant-numeric:tabular-nums;min-height:4.2em}
+dialog.services[open]{width:40em}
+.services h2{display:flex;align-items:center;justify-content:space-between}
+.services h2 button{font-size:.65em;letter-spacing:normal}
+.service{display:flex;align-items:center;margin:.62em 0;border-radius:1em;background:#ffffff09;border:1px solid #ffffff12;padding:.38em}
+.service.steam{--tone:#83d6ff}
+.service.torrent{--tone:#87eac2}
+.service.virustotal{--tone:#c3acff}
+.service button{font-size:.86em;margin-left:.42em;padding:.78em}
+.service button:first-child{margin:0;font-size:1em;min-width:0;flex:1;background:transparent;text-align:left;justify-content:flex-start}
+.service button:first-child:hover,.service button:first-child:focus{background:#ffffff0f}
+.service svg{color:var(--tone);flex:none}
+.service svg:first-child{height:2.6em;width:2.6em;padding:.5em;background:#ffffff0e;border-radius:.75em}
+.service button>span{min-width:0;flex:1;margin:0 .82em}
+.service span span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.84em;font-weight:400;color:#cbcce4;margin-top:.25em}
+.services p{margin:1em .5em .25em;font-size:.84em;color:#cbcce4}

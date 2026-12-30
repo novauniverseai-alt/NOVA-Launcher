@@ -114,16 +114,6 @@ def scan(folder):
     return sorted(candidates)
 
 
-def edge(url,profile,environment):
-    for base in ('ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'):
-        if base not in environment:
-            continue
-        exe=Path(environment[base])/'Microsoft/Edge/Application/msedge.exe'
-        if exe.is_file():
-            return subprocess.Popen([str(exe),'--user-data-dir='+str(profile),'--no-first-run','--app='+url],env=environment)
-    raise OSError('Edge не найден. Выберите системный браузер.')
-
-
 def sensors():
     try:
         path=Path(os.environ['SystemRoot'])/'System32/wbem/wmic.exe'

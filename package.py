@@ -27,7 +27,7 @@ if len(sys.argv)>3:
     for name in ['NOVABridge.cmd','Install-Bridge.cmd','LICENSE-ViGEmClient.txt','LICENSE-SDL.txt','README.txt']:
         bridge_files[name]=root/'bridge'/name
     bridge_files['COPYING']=root/'COPYING'
-    with ZipFile(Path(sys.argv[2]).parent/'NOVA-Bridge-1.1-Win7.zip','w',ZIP_DEFLATED) as standalone:
+    with ZipFile(Path(sys.argv[2]).parent/'NOVA-Bridge-2.0-Win7.zip','w',ZIP_DEFLATED) as standalone:
         for name,file in bridge_files.items():
             standalone.write(file,'Bridge/'+name)
 with ZipFile(sys.argv[2],'w',ZIP_DEFLATED,compresslevel=1) as z:

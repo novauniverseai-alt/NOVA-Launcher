@@ -42,7 +42,8 @@ def credits(owned,days=None):
 GAME_ENV = os.environ.copy()
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.getenv('LOCALAPPDATA', Path.home())) / 'NOVA'
-DEFAULT = dict(devices={},copies=5,uiSize=100,showFps=False,webApp=False,miniBrowser=False,animated=True,slots={},mode='classic',scale='native',arcadeMode='inside',arcadeScale=100,full=True, motion='normal', color='#aa93ff', swap=False, dead=45, sort='recent', pad=True,
+WIN7=sys.platform=='win32' and sys.getwindowsversion()[:2]==(6,1)
+DEFAULT = dict(compat=WIN7,devices={},copies=5,uiSize=100,showFps=False,animated=True,slots={},mode='classic',scale='native',arcadeMode='inside',arcadeScale=100,full=True, motion='normal', color='#aa93ff', swap=False, dead=45, sort='recent', pad=True,
                theme='galaxy',quality='standard',layout='row',sound=True,bridgePad=True,
                idle=5,buttons={},center=[0,0],cursor=False,overlay=False,boot=True, fps=30)
 
@@ -112,7 +113,7 @@ class Library:
                 self.path.write_text(json.dumps(self.state),'utf8')
                 (directory/'repair.log').write_text('Восстановлена предыдущая копия библиотеки','utf8')
             before=directory/'library-before-0.16.json'
-            if self.state.get('version') not in ('0.16','0.17','0.18') and not before.exists():
+            if self.state.get('version') not in ('0.16','0.17','0.18','0.19') and not before.exists():
                 import shutil
                 shutil.copyfile(self.path,before)
             original=directory/'library-before-0.13.json'
@@ -139,6 +140,8 @@ class Library:
         self.started=0
         self.arcade=None
         self.pads=[]
+        self.pad_error=''
+        self.pad_reset=threading.Event()
         self.connected=False
         self.scan_result=None
         self.autorun=console.startup()
@@ -151,7 +154,7 @@ class Library:
         self.clock=None
 
     def _commit(self, **changes):
-        updated = {**self.state, **changes, 'version':'0.18'}
+        updated = {**self.state, **changes, 'version':'0.19'}
         if 'others' not in changes:
             before=self.state['games']+list(self.state.get('owned',{}).values())
             after=updated['games']+list(updated.get('owned',{}).values())
@@ -180,7 +183,6 @@ class Library:
     def _snapshot(self):
         out={k:v for k,v in self.state.items() if k not in ('others','games')}
         out['safe']=self.safe
-        out['modern']=sys.platform=='win32' and sys.getwindowsversion().major>=10
         if self.safe:
             out.update(prefs=dict(DEFAULT,quality='eco',motion='off',full=False,boot=False),brand='NOVA',logo='',photo='',background='',movie=False)
         out['games']=[dict(g,missing=missing(g)) for g in self.state['games']]
@@ -223,8 +225,8 @@ class Library:
                 return
             new=dict(player=player,prefs=DEFAULT.copy(),games=[dict(g,autoSave=False,saveDir='',fav=False,last=0,seconds=0,plays=0) for g in old['games']])
         new=dict(new,prefs={**DEFAULT,**new['prefs']},others=other+[old])
-        toggle=old['prefs']['full']!=new['prefs']['full']
-        self._commit(**dict(dict(selected='',designed=False,unlocked=[],owned={},wish=[],days={},order=[],brand='NOVA',logo='',photo='',background='',movie=False),**new))
+        toggle=any(old['prefs'][k]!=new['prefs'][k] for k in ('full','compat'))
+        self._commit(**dict(dict(selected='',gs={},designed=False,unlocked=[],owned={},wish=[],days={},order=[],brand='NOVA',logo='',photo='',background='',movie=False),**new))
         if toggle:
             window.toggle_fullscreen()
 
@@ -267,16 +269,45 @@ class Library:
                         self._change(key,seconds=g['seconds']+delta)
             self.clock=None if stop else (key,stamp+delta)
 
-    def web_start(self,key,url):
-        self.checkpoint(True)
-        self.webproc=None
-        if self.state['prefs']['miniBrowser'] and not self.safe:
-            window.open_browser(url,key)
-        elif self.state['prefs']['webApp'] and not self.safe and sys.platform=='win32' and sys.getwindowsversion().major>=10:
-            self.webproc=console.edge(url,self.path.parent/('Edge-'+self.state['player']['id']),GAME_ENV)
+    def open_frame(self,address='',key=None):
+        if self.safe or self.current or self.arcade:
+            raise ValueError('Браузер доступен из библиотеки в обычном режиме')
+        url=weblinks.address(address) if address else ''
+        if key:
+            self.checkpoint(True)
+        window.open_browser(url,key)
+        if key:
+            self.clock=(key,time.monotonic())
+
+    def gs_action(self,op,slot):
+        if slot not in ('steam','torrent'):
+            raise ValueError('Неизвестная программа GS')
+        if self.safe or self.current or self.arcade:
+            raise ValueError('Откройте GS из библиотеки в обычном режиме')
+        paths=self.state.get('gs',{}).copy()
+        if op=='gsClear':
+            paths.pop(slot,None)
         else:
-            window.open_web(url)
-        self.clock=(key,time.monotonic())
+            value=window.pick('gs') if op=='gsPick' else paths.get(slot)
+            if not value and op=='gsPick':
+                return None
+            path=Path(value or '')
+            if not path.is_absolute() or path.suffix.lower() not in ('.exe','.lnk') or not path.is_file():
+                raise ValueError('Выберите существующий EXE или ярлык Windows (.lnk)')
+            if path.suffix.lower()=='.lnk':
+                target=Path(window.shortcut_target(str(path)))
+                if not target.is_absolute() or target.suffix.lower()!='.exe' or not target.is_file():
+                    raise ValueError('Ярлык должен указывать на существующий EXE')
+            if op=='gsLaunch':
+                if path.suffix.lower()=='.lnk':
+                    # Let Windows apply the shortcut's arguments and working directory.
+                    os.startfile(str(path))
+                else:
+                    subprocess.Popen([str(path)],cwd=str(path.parent),env=GAME_ENV)
+                return True
+            paths[slot]=str(path)
+        self._commit(gs=paths)
+        return paths
 
     def arcade_save(self,arg,finish):
         if not self.arcade or arg['id']!=self.arcade[0]:
@@ -340,10 +371,11 @@ class Library:
     def request(self, op, arg=None):
         try:
             if op=='browser':
-                if self.safe or self.current or self.arcade:
-                    raise ValueError('Браузер доступен из библиотеки в обычном режиме')
-                window.open_browser(weblinks.address(arg) if arg else '')
+                self.open_frame(arg)
                 return True
+            if op in ('gsPick','gsClear','gsLaunch'):
+                with self.lock:
+                    return self.gs_action(op,arg)
             if op=='driver':
                 if self.safe:
                     raise ValueError('Управление драйвером отключено в безопасном режиме')
@@ -381,6 +413,26 @@ class Library:
                 return console.sensors()
             if op=='monitor':
                 return console.monitor(self.path.parent)
+            if op in ('padReset','bridgeStart','padStatus'):
+                from pad import bridge_window
+                hwnd=bridge_window()
+                modern=bool(hwnd and ctypes.windll.user32.GetPropW(ctypes.c_void_p(hwnd),'NovaBridgeV2'))
+                if op=='padStatus':
+                    return dict(pads=self.pads,error=self.pad_error,bridge='ready' if modern else 'old' if hwnd else 'off')
+                if self.safe or self.current or self.arcade:
+                    raise ValueError('Вернитесь в библиотеку в обычном режиме')
+                if op=='bridgeStart':
+                    if hwnd:
+                        raise ValueError('Bridge уже запущен. Проверьте значок в трее.')
+                    arch='x64' if os.getenv('PROCESSOR_ARCHITEW6432') or os.getenv('PROCESSOR_ARCHITECTURE')=='AMD64' else 'x86'
+                    exe=ROOT/'Bridge'/arch/'NOVABridge.exe'
+                    if sys.platform!='win32' or not exe.is_file():
+                        raise ValueError('Распакуйте комплект NOVA с Bridge для Windows')
+                    subprocess.Popen([str(exe)],cwd=str(exe.parent),env=GAME_ENV)
+                elif modern:
+                    ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hwnd),0x111,504,0)
+                self.pad_reset.set()
+                return True
             if op=='pads':
                 return self.pads
             if op=='volume':
@@ -434,7 +486,7 @@ class Library:
                 elif op=='universe':
                     if self.current or 'universe' not in owned or not owned['universe'].get('installed',True):
                         raise ValueError('Сначала добавьте NOVA Universe')
-                    self.web_start('universe','https://nova-universe-ai.vercel.app/')
+                    self.open_frame('https://nova-universe-ai.vercel.app/','universe')
                     prev=self.state['owned']['universe']
                     self._commit(owned={**self.state['owned'],'universe':dict(prev,last=time.time(),plays=prev['plays']+1)},selected='universe')
                 elif op=='branding':
@@ -546,7 +598,7 @@ class Library:
                     if not isinstance(prior['games'],list) or 'player' not in prior:
                         raise ValueError('Некорректная копия')
                     prior['prefs']={**DEFAULT,**prior['prefs']}
-                    self._commit(**dict(dict(selected='',designed=False,unlocked=[],owned={},wish=[],days={},order=[],brand='NOVA',logo='',photo='',background='',movie=False),**prior))
+                    self._commit(**dict(dict(selected='',gs={},designed=False,unlocked=[],owned={},wish=[],days={},order=[],brand='NOVA',logo='',photo='',background='',movie=False),**prior))
                 elif op=='wish' and arg in CATALOG:
                     self._commit(wish=sorted(set(self.state.get('wish',[]))^{arg}))
                 elif op=='removeArcade' and arg in owned:
@@ -617,7 +669,7 @@ class Library:
                     if (prefs['mode'] not in display.MODES or prefs['scale'] not in display.SIZES[:-1]
                             or prefs['arcadeMode'] not in ('above','inside') or prefs['arcadeScale'] not in (70,85,100)):
                         raise ValueError('Неизвестный режим окна')
-                    toggle = prefs['full'] != self.state['prefs']['full']
+                    toggle=any(prefs[k]!=self.state['prefs'][k] for k in ('full','compat'))
                     overrides={}
                     if arg.get('applyWindowToAll'):
                         overrides['games']=[dict(g,mode='inherit',size='inherit') if g.get('kind')!='web' else g for g in games]
@@ -670,7 +722,7 @@ class Library:
                             raise ValueError('Проверьте карточку через «Изменить» и сохраните её')
                         v = validate(game)
                         if v.get('kind')=='web':
-                            self.web_start(arg,v['url'])
+                            self.open_frame(v['url'],arg)
                             self._change(arg,last=time.time(),plays=game.get('plays',0)+1)
                             return self._snapshot()
                         self.checkpoint(True)

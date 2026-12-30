@@ -119,10 +119,10 @@ struct Panel {
     }
     void overview(){
         controller();
-        drawText(45,351,372,27,engine.pad?L"Nintendo Switch Pro Controller":L"Подключите Pro Controller по USB",engine.pad?mint:gold,2,true);
+        drawText(45,351,372,27,engine.connected()?(engine.confirmed?L"Ввод подтверждён":L"Нажмите кнопку или сдвиньте стик"):engine.inputError?L"Ошибка открытия USB":L"Подключите Pro Controller по USB",engine.confirmed?mint:gold,2,true);
         Str charge=engine.charge==SDL_JOYSTICK_POWER_WIRED?L"USB":engine.charge==SDL_JOYSTICK_POWER_FULL?L"Заряжен":
             engine.charge==SDL_JOYSTICK_POWER_MEDIUM?L"Средний заряд":engine.charge==SDL_JOYSTICK_POWER_LOW?L"Низкий заряд":L"Заряд неизвестен";
-        drawText(34,384,390,25,engine.pad?charge+Str(L"   ·   Игрок ")+to_wstring(engine.led):L"Нужен кабель с передачей данных",soft,0,true);
+        drawText(34,384,390,25,engine.fallback?L"Резервный ввод HID":engine.connected()?charge+Str(L"   ·   Игрок ")+to_wstring(engine.led):L"Нужен кабель с передачей данных",soft,0,true);
         drawText(452,104,384,28,L"Режим ввода",ink,2);
         for(int i=0;i<6;i++)btn(452+(i%2)*196,144+(i/2)*49,184,40,modes[i],[this,i]{
             edit.mode=i;engine.overrideMode=Auto;commit();
@@ -190,7 +190,7 @@ struct Panel {
         row(8,L"Разгон ZL / ZR",edit.ramp?to_wstring(edit.ramp)+L" мс":L"Мгновенно",[this]{edit.ramp=(edit.ramp+100)%600;});
         row(9,L"Номер игрока",to_wstring(edit.player),[this]{edit.player=1+edit.player%4;});
         btn(35,408,390,42,L"Отпустите стики и нажмите для калибровки",[this]{
-            if(!engine.pad){say(L"Контроллер отключён");return;}
+            if(!engine.connected()){say(L"Контроллер отключён");return;}
             for(auto v:engine.raw.axes)if(std::abs(v)>.24f){say(L"Отпустите оба стика");return;}
             for(int i=0;i<4;i++)edit.center[i]=int(engine.raw.axes[i]*32767);
             commit();
@@ -225,7 +225,7 @@ struct Panel {
         drawText(38,418,805,36,L"Шаблон заменяет клавиши текущего профиля. Другие профили сохраняются.",gold,0);
     }
     void system(){
-        drawText(37,98,812,34,L"Windows 7 SP1   /   "+Str(sizeof(void*)==8?L"x64":L"x86")+L"     •     SDL 2.30.12     •     Bridge 1.1",ink,2);
+        drawText(37,98,812,34,L"Windows 7 SP1   /   "+Str(sizeof(void*)==8?L"x64":L"x86")+L"     •     SDL 2.30.12     •     Bridge 2.0",ink,2);
         btn(37,148,391,44,boot?L"Автозапуск включён":L"Запускать при входе в Windows",[this]{boot=autorun(!boot);},boot);
         btn(447,148,395,44,L"Выбрать NOVA.cmd…",[this]{
             Str path=choose(true);

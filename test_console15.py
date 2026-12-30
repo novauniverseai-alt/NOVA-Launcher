@@ -22,7 +22,7 @@ class ConsoleTests(unittest.TestCase):
         self.lib.request('buy', 'universe')
         with patch('nova.time.monotonic', return_value=5) as clock:
             self.lib.request('universe')
-            self.window.open_web.assert_called_once_with('https://nova-universe-ai.vercel.app/')
+            self.window.open_browser.assert_called_once_with('https://nova-universe-ai.vercel.app/','universe')
             clock.return_value = 70.2
             self.lib.checkpoint()
             clock.return_value = 3670
@@ -77,9 +77,9 @@ class ConsoleTests(unittest.TestCase):
         import releases
         import io
         self.assertIn('message',releases.release({'tag_name':'v0.14'}))
-        candidate=releases.release(dict(tag_name='v0.19',assets=[
-            dict(name='NOVA-0.19-Win7.zip',digest='sha256:'+'0'*64)]))
-        self.assertIn('/NOVA-Launcher/releases/download/v0.19/',candidate['url'])
+        candidate=releases.release(dict(tag_name='v0.20',assets=[
+            dict(name='NOVA-0.20-Win7.zip',digest='sha256:'+'0'*64)]))
+        self.assertIn('/NOVA-Launcher/releases/download/v0.20/',candidate['url'])
         with patch('urllib.request.urlopen',return_value=io.BytesIO(b'incomplete')):
             with self.assertRaisesRegex(ValueError,'Контрольная сумма'):
                 releases.download(candidate,self.root)

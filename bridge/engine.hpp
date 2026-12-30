@@ -1,5 +1,6 @@
 #pragma once
 #include "windows.hpp"
+#include "hid_reader.hpp"
 const wchar_t* modes[]={L"Авто",L"Xbox 360",L"Рабочий стол",L"Клавиатура",L"Оригинал",L"Пауза",L"NOVA",L"Настройки"};
 const wchar_t* names[]={L"B",L"A",L"Y",L"X",L"−",L"HOME",L"+",L"L3",L"R3",L"L",L"R",L"↑",L"↓",L"←",L"→",L"Capture",L"ZL",L"ZR",L"Нет"};
 struct Link {
@@ -11,7 +12,7 @@ struct Link {
         handle=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,24,L"Local\\NovaBridgePadV1");
         if(handle)data=(Data*)MapViewOfFile(handle,FILE_MAP_WRITE,0,0,24);
     }
-    void publish(bool on,const State &s){
+    void publish(uint32_t on,const State &s){
         if(!data)return;
         auto count=(volatile LONG*)&data->count;
         InterlockedExchange(count,(data->count+1)|1);
@@ -26,7 +27,8 @@ struct Link {
     }
 };
 HWND novaWindow(){
-    HWND h=FindWindowW(nullptr,L"NOVA 0.18");
+    HWND h=FindWindowW(nullptr,L"NOVA 0.19");
+    if(!h)h=FindWindowW(nullptr,L"NOVA 0.18");
     return h&&GetPropW(h,L"NovaBridgeHost")?h:nullptr;
 }
 void raiseWindow(HWND h){
@@ -55,6 +57,34 @@ int automatic(Str app){
 struct Engine {
     SDL_GameController* pad=nullptr;
     State raw{},state{};
+    HidReader hid;
+    bool fallback=false,confirmed=false;
+    bool connected()const{return pad||fallback;}
+    bool inputError=false;
+    Tick mismatch=0;
+    void routeInput(Tick now,bool fresh){
+        if(fallback&&!fresh){
+            fallback=confirmed=false;
+            reset();
+            if(!pad)close(now);
+        }
+        // Don't replace a working calibrated SDL device just because one
+        // USB packet arrived between SDL_PumpEvents and the HID read.
+        if(!fresh||hasInput(raw)||!hasInput(hid.sample))mismatch=0;
+        else if(!mismatch)mismatch=now;
+        if(!fallback&&fresh&&(!pad||(mismatch&&now-mismatch>=24))){
+            fallback=true;
+            inputError=false;
+            unplugDeadline=0;
+        }
+        if(fallback)raw=hid.sample;
+        if(hasInput(raw))confirmed=true;
+    }
+    void selectInput(Tick now){
+        bool allowHid=!pad||(SDL_JoystickGetVendor(SDL_GameControllerGetJoystick(pad))==0x057e&&
+                            SDL_JoystickGetProduct(SDL_GameControllerGetJoystick(pad))==0x2009);
+        routeInput(now,allowHid&&hid.poll(now));
+    }
     bool gyro=false,gyroOn=false,persistent=true,longClose=true;
     NeutralGate gate;
     CaptureHold capture;
@@ -81,6 +111,7 @@ struct Engine {
         unplugDeadline=disconnectTime&&persistent&&bus.ready?disconnectTime+10000:0;
         if(!unplugDeadline)bus.stop();
         link.publish(false,{});
+        hid.close();fallback=confirmed=inputError=false;mismatch=0;
         if(pad)SDL_GameControllerClose(pad);
         pad=nullptr;state=raw={};gestures={};gyro=gyroOn=false;led=0;
         nextBattery=scan=0;charge=0;
@@ -88,7 +119,8 @@ struct Engine {
     void findPad(Tick now){
         if(pad&&!SDL_GameControllerGetAttached(pad))close(now);
         if(unplugDeadline&&now>=unplugDeadline){bus.stop();unplugDeadline=0;}
-        if(pad||now<scan)return;
+        if(connected()||now<scan)return;
+        inputError=false;
         scan=now+850;
         found=SDL_NumJoysticks();
         for(int i=0;i<found;i++){
@@ -96,7 +128,7 @@ struct Engine {
             if(SDL_GameControllerTypeForIndex(i)!=SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO&&
                 !(SDL_JoystickGetDeviceVendor(i)==0x057e&&SDL_JoystickGetDeviceProduct(i)==0x2009))continue;
             pad=SDL_GameControllerOpen(i);
-            if(!pad)continue;
+            if(!pad){inputError=true;continue;}
             gyro=SDL_GameControllerHasSensor(pad,SDL_SENSOR_GYRO);
             unplugDeadline=0;bus.retry=0;gate={};break;
         }

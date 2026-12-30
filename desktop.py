@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import QApplication as Application, QFileDialog, QWidget, Q
 from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEnginePage, QWebEngineSettings
 from PyQt5.QtWebChannel import QWebChannel
 from PyQt5.QtGui import QColor, QDesktopServices
-from PyQt5.QtCore import QUrl, QPoint
+from PyQt5.QtCore import QUrl, QPoint, QFileInfo
 import weblinks
 
 
@@ -82,7 +82,6 @@ class GameExitButton(QPushButton):
             self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint |
                                 Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
             self.setAttribute(Qt.WA_ShowWithoutActivating)
-            self.setAttribute(Qt.WA_TranslucentBackground)
             self.setAttribute(Qt.WA_QuitOnClose,False)
         self.setFocusPolicy(Qt.NoFocus)
         self.setFixedSize(94,31)
@@ -160,7 +159,7 @@ class Desktop(QWebEngineView):
         self.form_poll=QTimer(self)
         self.form_poll.setInterval(350)
         self.form_poll.timeout.connect(self.check_website)
-        self.setWindowTitle('NOVA 0.18')
+        self.setWindowTitle('NOVA 0.19')
         if sys.platform=='win32':
             c.windll.user32.SetPropW(w.HWND(int(self.winId())),'NovaBridgeHost',w.HANDLE(1))
         area=Application.primaryScreen().availableGeometry()
@@ -211,10 +210,28 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         self.setHtml(html.replace('</body>', '<script>'+bootstrap+'</script></body>'))
 
     def start(self):
-        if not self.api.safe and self.api.state['prefs']['full']:
-            self.showFullScreen()
-        else:
-            self.show()
+        self.toggle_fullscreen()
+
+    def showEvent(self,event):
+        super().showEvent(event)
+        if sys.platform=='win32':
+            # Reapply the routing marker if Qt recreated its native window.
+            c.windll.user32.SetPropW(w.HWND(int(self.winId())),'NovaBridgeHost',w.HANDLE(1))
+
+    def refresh_taskbar(self):
+        if sys.platform=='win32' and sys.getwindowsversion()[:2]==(6,1):
+            user=c.windll.user32
+            user.FindWindowW.restype=w.HWND
+            bar=user.FindWindowW('Shell_TrayWnd',None)
+            if bar:
+                # Queue a repaint of the shell and its children. Never erase,
+                # hide, resize or restyle Explorer windows.
+                user.RedrawWindow(w.HWND(bar),None,None,0x81)
+
+    def changeEvent(self,event):
+        super().changeEvent(event)
+        if event.type()==event.WindowStateChange:
+            QTimer.singleShot(90,self.refresh_taskbar)
 
     def ready(self, ok):
         if ok and not self.api.safe and sys.platform=='win32':
@@ -245,12 +262,13 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             self.api.remote.stop.set()
         self.stop.set()
         super().closeEvent(event)
+        self.refresh_taskbar()
 
     def open_browser(self,address='',game_key=None):
         from minibrowser import MiniBrowser
         if self.browser is not None:
             self.browser.raise_()
-            return
+            raise ValueError('Сначала закройте открытую вкладку NOVA')
         self.browser=MiniBrowser(self,address,game_key)
         if sys.platform=='win32':
             c.windll.user32.SetPropW(w.HWND(int(self.winId())),'NovaBrowser',w.HANDLE(1))
@@ -299,7 +317,13 @@ new QWebChannel(qt.webChannelTransport, channel=>{
                 self.foreground()
             self.execute('websiteDraft('+json.dumps(draft)+')')
 
+    def shortcut_target(self,path):
+        return QFileInfo(path).symLinkTarget()
+
     def pick(self, kind):
+        if kind=='gs':
+            return QFileDialog.getOpenFileName(self,'Выберите программу или ярлык','',
+                'Программы и ярлыки (*.exe *.lnk)',options=QFileDialog.DontResolveSymlinks)[0]
         if kind == 'folder':
             return QFileDialog.getExistingDirectory(self,'Рабочая папка')
         if kind=='export':
@@ -308,7 +332,14 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         return QFileDialog.getOpenFileName(self,'Выбрать файл','',masks[kind])[0]
 
     def toggle_fullscreen(self):
-        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+        prefs=self.api.state['prefs']
+        if self.api.safe or not prefs['full']:
+            self.showNormal()
+        elif prefs['compat']:
+            self.setWindowOpacity(1)
+            self.showMaximized()
+        else:
+            self.showFullScreen()
 
     def launch(self,pid,config):
         if sys.platform!='win32':
@@ -647,8 +678,8 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         if self.host:
             self.set_host_active(False)
             self.host.hide()
-        self.showFullScreen() if not self.api.safe and self.api.state['prefs']['full'] else self.showNormal()
-        self.setWindowOpacity(0.90 if self.api.current and self.api.state['prefs']['overlay'] else 1)
+        self.toggle_fullscreen()
+        self.setWindowOpacity(0.90 if self.api.current and not self.api.state['prefs']['compat'] and self.api.state['prefs']['overlay'] else 1)
         self.raise_()
         self.activateWindow()
 

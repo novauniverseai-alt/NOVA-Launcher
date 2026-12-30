@@ -2,7 +2,7 @@
 from html import escape
 from PyQt5.QtCore import Qt, QUrl
 from PyQt5.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QLineEdit,
-                             QPushButton, QLabel, QShortcut)
+                             QPushButton, QLabel, QShortcut, QApplication)
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWebEngineWidgets import (QWebEngineView, QWebEnginePage,
                                       QWebEngineProfile, QWebEngineSettings)
@@ -68,6 +68,8 @@ class MiniBrowser(QWidget):
             return b
 
         self.view=QWebEngineView(self)
+        self.view.setContextMenuPolicy(Qt.NoContextMenu)
+        self.view.setAcceptDrops(False)
         self.profile=QWebEngineProfile(self)
         self.guard=NetworkOnly(self.profile)
         self.profile.setUrlRequestInterceptor(self.guard)
@@ -93,7 +95,7 @@ class MiniBrowser(QWidget):
         self.address.returnPressed.connect(self.load)
         bar.addWidget(self.address,1)
         button('Перейти',self.load,'Открыть адрес во фрейме')
-        button('↗ Браузер',self.external,'Открыть введённый адрес в системном браузере')
+        button('Копировать',self.copy_address,'Скопировать введённый адрес')
         layout.addWidget(self.view,1)
         self.notice=QLabel()
         self.notice.setWordWrap(True)
@@ -133,7 +135,10 @@ class MiniBrowser(QWidget):
 
     def finished(self,ok):
         self.history_state()
-        self.notice.setText('Введённый адрес не меняется при переходах внутри сайта. Если страница пуста, нажмите «↗ Браузер».')
+        if not ok:
+            self.notice.setText('Не удалось загрузить страницу. Проверьте адрес и соединение.')
+        else:
+            self.notice.setText('Если сайт запрещает iframe, страница может быть пустой. Копируется исходный адрес.')
 
     def load(self):
         try:
@@ -151,10 +156,11 @@ class MiniBrowser(QWidget):
             self.view.setUrl(wrapper)
         self.view.setFocus()
 
-    def external(self):
+    def copy_address(self):
         try:
-            self.owner.open_web(weblinks.address(self.address.text()))
-        except (OSError,ValueError) as exc:
+            QApplication.clipboard().setText(weblinks.address(self.address.text()))
+            self.notice.setText('Адрес скопирован')
+        except ValueError as exc:
             self.notice.setText(str(exc))
 
     def leave(self):

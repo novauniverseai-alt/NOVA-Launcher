@@ -48,8 +48,31 @@ int main(){
     }
     DWORD pid=0;GetWindowThreadProcessId(first,&pid);check(pid==pi.dwProcessId&&second,"test windows belong to child");
     GetWindowThreadProcessId(second,&pid);check(pid==pi.dwProcessId,"second window PID");
+    engine.hid.sample.buttons=bit(A);
+    engine.routeInput(10,true);
+    check(!engine.fallback,"one early HID report does not override SDL");
+    engine.routeInput(40,true);
+    check(engine.fallback&&engine.raw.has(A),"silent SDL recovers from passive HID");
+    engine.raw={};
+    engine.routeInput(600,false);
+    check(!engine.fallback&&!engine.confirmed&&!engine.raw.buttons,"stale HID releases input");
     focusTest(first);
     check(engine.mode==Desktop,"fallback without bus");
+    engine.link.init();
+    check(engine.link.data&&SetPropW(first,L"NovaBridgeHost",HANDLE(1)),"NOVA channel");
+    run(60);
+    check(engine.mode==Launcher&&engine.link.data->flags==1,"idle, no false activity");
+    SDL_JoystickSetVirtualAxis(device,0,24500);
+    button(A,1,45);
+    check(engine.link.data->buttons==bit(A)&&engine.link.data->axes[0]>16000&&
+          engine.link.data->flags==5,"NOVA button and stick through shared memory");
+    SDL_JoystickSetVirtualAxis(device,0,0);
+    button(A,0,45);
+    engine.overrideMode=Paused;run(50);
+    check((engine.link.data->flags&34)==34&&!engine.link.data->buttons,"pause signalled");
+    engine.overrideMode=Auto;
+    RemovePropW(first,L"NovaBridgeHost");run(80);
+    check(engine.mode==Desktop&&(engine.link.data->flags&2),"leave NOVA");
     SetCursorPos(170,190);button(A,1,120);button(A,0,70);
     printf("click count %d\n",count(first));
     check(count(first)==100000000,"mouse click in external app");
