@@ -159,7 +159,7 @@ class Desktop(QWebEngineView):
         self.form_poll=QTimer(self)
         self.form_poll.setInterval(350)
         self.form_poll.timeout.connect(self.check_website)
-        self.setWindowTitle('NOVA 0.21')
+        self.setWindowTitle('NOVA 0.22')
         if sys.platform=='win32':
             c.windll.user32.SetPropW(w.HWND(int(self.winId())),'NovaBridgeHost',w.HANDLE(1))
         area=Application.primaryScreen().availableGeometry()
@@ -328,7 +328,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             return QFileDialog.getExistingDirectory(self,'Рабочая папка')
         if kind=='export':
             return QFileDialog.getSaveFileName(self,'Экспорт','NOVA-games.json','NOVA (*.json)')[0]
-        masks = {'chip':'CHIP-8 (*.ch8 *.c8)','music':'Музыка (*.ogg *.wav)','movie':'Видео (*.webm)','archive':'NOVA (*.zip)','wall':'Фон (*.png *.jpg *.jpeg *.webp *.bmp)','rom':'Файлы игр (*)','import':'NOVA (*.json)','exe':'Программы (*.exe)', 'image':'Изображения (*.png *.jpg *.jpeg *.ico *.webp *.bmp)'}
+        masks = {'android':'Консоль LDPlayer (ldconsole.exe dnconsole.exe)','apk':'Приложение Android (*.apk)','chip':'CHIP-8 (*.ch8 *.c8)','music':'Музыка (*.ogg *.wav)','movie':'Видео (*.webm)','archive':'NOVA (*.zip)','wall':'Фон (*.png *.jpg *.jpeg *.webp *.bmp)','rom':'Файлы игр (*)','import':'NOVA (*.json)','exe':'Программы (*.exe)', 'image':'Изображения (*.png *.jpg *.jpeg *.ico *.webp *.bmp)'}
         return QFileDialog.getOpenFileName(self,'Выбрать файл','',masks[kind])[0]
 
     def toggle_fullscreen(self):
@@ -347,10 +347,17 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         if self.game:
             self.release()
         self.game=GameWindow(pid,config)
+        if config.get('androidWindow'):
+            self.game.hwnd=w.HWND(config['androidWindow'])
+            if not self.game.ours(self.game.hwnd):
+                self.game=None
+                raise OSError('Окно LDPlayer закрылось. Запустите приложение снова.')
         self.exit_timer.start(160)
         self.hotkey=bool(c.windll.user32.RegisterHotKey(w.HWND(int(self.winId())),417,0x4006,0x79))
         if config['mode']=='classic':
             self.minimize()
+        if config.get('androidWindow'):
+            self.game.focus()
         if config['mode']!='classic' or config['size']!='native':
             self.poll.start()
 
@@ -427,7 +434,10 @@ new QWebChannel(qt.webChannelTransport, channel=>{
                     return
             elif g.parent or not g.game_foreground(int(self.exit_button.winId())):
                 return
-            g.close_game_windows()
+            if self.api.android_player:
+                self.api.android_player.stop.set()
+            else:
+                g.close_game_windows()
             self.exit_button.hide()
             self.exit_timer.start(1200)
         except OSError as exc:

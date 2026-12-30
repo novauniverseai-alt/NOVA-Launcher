@@ -8,7 +8,7 @@
 
 ## Первый запуск
 
-1. Скачайте [**NOVA-0.21-Win7.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.21/NOVA-0.21-Win7.zip). В него уже входят Python, Qt и SDL2. Автоматический архив GitHub «Source code» содержит только исходники.
+1. Скачайте [**NOVA-0.22-Win7.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-0.22-Win7.zip). В него уже входят Python, Qt и SDL2. Автоматический архив GitHub «Source code» содержит только исходники.
 2. Распакуйте архив целиком в отдельную папку. Откройте `NOVA7` и запустите `NOVA+Bridge.cmd` для Pro Controller и NOVA Pad или `NOVA.cmd` без Bridge. При проблемах попробуйте `Safe.cmd`.
 3. Нажмите **F4** и выберите «Добавить игру» или «Добавить сайт». В пустой библиотеке нажмите **↓** и выберите одну из шести бесплатных игр. **Enter** откроет её в магазине. Полный каталог доступен по **F5**.
 
@@ -25,19 +25,30 @@
 | Home, End | Первая и последняя игра |
 | Ctrl + Shift + F10 | Вернуться в NOVA из запущенной игры, если сочетание доступно |
 
+## Приложения Android из APK
+
+NOVA использует отдельно установленный [LDPlayer](https://www.ldplayer.net/). Для Windows 7 SP1 проверьте требования конкретной версии эмулятора и запустите её вручную. Эмулятору могут понадобиться аппаратная виртуализация и дополнительные ресурсы. Совместимость конкретных APK зависит от версии Android и архитектуры процессора эмулятора.
+
+1. В настройках LDPlayer разрешите только локальное подключение ADB. Перезапустите эмулятор.
+2. Откройте **F4 → Эмуляторы → Android · Установить APK** или **Добавить игру → APK**. Укажите **ldconsole.exe** или **dnconsole.exe** из папки LDPlayer. Проверьте индекс экземпляра, по умолчанию 0.
+3. Выберите одиночный APK из доверенного источника. Проверьте имя пакета, задайте название и нажмите **Установить и добавить**. Уже установленная версия будет подключена без замены.
+4. Откройте карточку в библиотеке. LDPlayer работает в отдельном окне. Для возврата сохраните прогресс и нажмите **Ctrl + Shift + F10 → Закрыть приложение** или дважды нажмите мини-кнопку NOVA. Android остаётся запущенным.
+
+Удаление карточки оставляет приложение и данные в LDPlayer. Профили NOVA с одним индексом LDPlayer используют одни и те же данные Android. После смены индекса добавьте отсутствующие пакеты в выбранный экземпляр. Форматы AAB, APKS, XAPK и наборы split APK не поддерживаются.
+
 ## NOVA Pad для Android
 
 ![Сенсорный геймпад NOVA Pad](docs/nova-pad.png)
 
-Установите [**NOVA-Pad-1.0.1.apk**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.21/NOVA-Pad-1.0.1.apk) на Android 7+ с актуальным WebView. Подключите телефон кабелем передачи данных и включите USB-модем. Завершите старый Bridge в трее. На ПК откройте **F4 → Геймпады → NOVA Pad** или `Bridge/NOVA-Pad.cmd` из архива [**NOVA-Bridge-3.0-Win7.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.21/NOVA-Bridge-3.0-Win7.zip). Выберите частный адрес USB-адаптера, включите приём и введите показанные IP и код на телефоне. Сверните Bridge для игры.
+Установите [**NOVA-Pad-1.0.1.apk**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-Pad-1.0.1.apk) на Android 7+ с актуальным WebView. Подключите телефон кабелем передачи данных и включите USB-модем. Завершите старый Bridge в трее. На ПК откройте **F4 → Геймпады → NOVA Pad** или `Bridge/NOVA-Pad.cmd` из архива [**NOVA-Bridge-3.0-Win7.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-Bridge-3.0-Win7.zip). Выберите частный адрес USB-адаптера, включите приём и введите показанные IP и код на телефоне. Сверните Bridge для игры.
 
 Карандаш открывает редактор. Нажатие меняет назначение или размер кнопки, перетаскивание меняет положение. Доступны три профиля. Для управления мышью и клавиатурой достаточно Bridge. Для режима Xbox и руля нужен ViGEmBus. [Инструкция](README.txt) · [Сборка Android и тесты](mobile/README.md)
 
-[Скачать приложение и Bridge одним архивом](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.21/NOVA-Pad-1.0.1-Win7-Kit.zip)
+[Скачать приложение и Bridge одним архивом](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-Pad-1.0.1-Win7-Kit.zip)
 
 ## Pro Controller и Windows 7
 
-[Скачать Bridge 3.0 отдельно](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.21/NOVA-Bridge-3.0-Win7.zip) · [Описание выпуска и исходники](https://github.com/novauniverseai-alt/NOVA-Launcher/releases/tag/v0.21)
+[Скачать Bridge 3.0 отдельно](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-Bridge-3.0-Win7.zip) · [Описание выпуска и исходники](https://github.com/novauniverseai-alt/NOVA-Launcher/releases/tag/v0.22)
 
 Закройте предыдущую версию Bridge в трее и откройте `NOVA+Bridge.cmd`. Щёлкните по геймпаду и проверьте кнопки и стики. Зелёный статус появляется после первого ввода. При отсутствии реакции нажмите «Переподключить геймпад» и проверьте `%LOCALAPPDATA%\NOVA\controller.log`. Настройки и калибровки NOVA хранятся на компьютере.
 
@@ -95,4 +106,4 @@ python nova.py
 
 ## Лицензирование
 
-Исходный код NOVA 0.21 распространяется по [GNU GPL v3](COPYING), как указано в [документации сборки](README.txt). Файл [LICENSE](LICENSE) с текстом Apache 2.0 сохранён из начального коммита репозитория. К сторонним компонентам применяются их собственные лицензии.
+Исходный код NOVA 0.22 распространяется по [GNU GPL v3](COPYING), как указано в [документации сборки](README.txt). Файл [LICENSE](LICENSE) с текстом Apache 2.0 сохранён из начального коммита репозитория. К сторонним компонентам применяются их собственные лицензии.

@@ -28,7 +28,8 @@ struct Link {
     }
 };
 HWND novaWindow(){
-    HWND h=FindWindowW(nullptr,L"NOVA 0.21");
+    HWND h=FindWindowW(nullptr,L"NOVA 0.22");
+    if(!h)h=FindWindowW(nullptr,L"NOVA 0.21");
     if(!h)h=FindWindowW(nullptr,L"NOVA 0.20");
     if(!h)h=FindWindowW(nullptr,L"NOVA 0.19");
     if(!h)h=FindWindowW(nullptr,L"NOVA 0.18");

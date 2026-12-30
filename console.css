@@ -217,3 +217,14 @@ dialog.dashboard[open]{width:min(58em,93vw);grid-gap:.72em}
  .offer p{line-height:1.26}
 }
 @media(prefers-reduced-motion:reduce){dialog[open],#arcade .goods .product img{animation:none!important;transition:none!important}}
+
+/* Local Android apps */
+dialog.androidHub[open]{width:min(39em,93vw)}
+.androidHub .androidBanner{display:flex;align-items:center;padding:1.2em;border-radius:1em;margin:1em 0;background:linear-gradient(115deg,#1e514d,#142d40 78%)}
+.androidBanner svg,.tile .androidIcon svg{color:#91f7ca;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;width:3.1em;height:3.1em;margin-right:1.2em}
+.androidBanner small{letter-spacing:.17em;color:#9de6d6;font-size:.7em}
+.androidBanner b{display:block;font-size:1.6em}
+.tile .androidIcon svg{margin:0;width:1.4em;height:1.4em}
+.androidHub .apkDetails{padding:1em;border-radius:.8em;background:#0a11227a;line-height:1.6;color:#a7e6d4}
+.androidHub #apkPick svg{width:1.1em;height:1.1em;fill:none;stroke:currentColor;stroke-width:2;margin-right:.5em}
+@media(max-height:500px){.androidHub .androidBanner{padding:.6em;margin:.55em 0}.androidBanner b{font-size:1.24em}}

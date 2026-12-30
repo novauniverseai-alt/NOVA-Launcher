@@ -37,12 +37,13 @@ function closeDialog(){
 }
 async function update(op,arg){
  let result=await call(op,arg)
+ if(result?.androidPending)result=await waitAndroid(result)
  if(!result){
   if(op==='get')$('#loading16').hidden=true
   return
  }
- let key=op==='save'?result.saved:items[index]?.id
- if(op==='save'||op==='profile'||op==='import'){favorites=false;filter='';query=''}
+ let key=result.saved||items[index]?.id
+ if(op==='save'||op==='apkInstall'||op==='profile'||op==='import'){favorites=false;filter='';query=''}
  if(state&&op!=='profile'&&op!=='recover'&&result.player?.id===state.player.id){
   announceBadges(state,result)
  }
@@ -50,11 +51,13 @@ async function update(op,arg){
  if(!state)key=result.selected
  state=result;closeDialog();render(key)
  $('#loading16').hidden=true
+ if(result.androidNotice)error(result.androidNotice)
  if(op==='prefs')error('Настройки сохранены')
 }
-function sessionEnded(){
- if(busy){setTimeout(sessionEnded,100);return}
- refresh()
+async function sessionEnded(warning){
+ if(busy){setTimeout(()=>sessionEnded(warning),100);return}
+ await refresh()
+ if(warning)error(warning)
 }
 function refresh(){return update('get')}
 function button(text,fn,cls=''){
@@ -113,6 +116,7 @@ function render(key){
   else{
    const cover=document.createElement(g.image?'img':'b')
    if(g.image){coverStyle(cover,g);cover.decoding='async';cover.loading=i<9?'eager':'lazy';if(!state.current||!document.hidden)cover.src=g.image}
+   else if(g.kind==='android'){cover.className='androidIcon';cover.append(icon('android'))}
    else if(g.kind==='web')cover.append(icon('globe'))
    else cover.textContent=Array.from(g.name)[0].toUpperCase()
    const caption=document.createElement('span')
@@ -170,7 +174,7 @@ function select(i,instant=false){
  hint('−','Меню','menu');hint('+','Настройки','settings')
  if(g){hint('Y',g.fav?'Убрать звезду':'В избранное','favorite');hint('X','Изменить','edit')}
  hint(state.prefs.swap?'A':'B',(favorites||filter||query)?'Назад':'Питание','back')
- hint(state.prefs.swap?'B':'A',state.current?'К игре':g?(g.missing||g.review?'Изменить':g.kind==='web'?'Открыть':'Играть'):noMatch()?'Все игры':'Добавить','ok')
+ hint(state.prefs.swap?'B':'A',state.current?'К игре':g?(g.missing||g.review?'Изменить':g.kind==='web'||g.kind==='android'?'Открыть':'Играть'):noMatch()?'Все игры':'Добавить','ok')
 }
 function confirmAction(title,msg,label,action){
  show(title);const p=document.createElement('p');p.textContent=msg;dialog.append(p)
@@ -181,17 +185,23 @@ function leave(){confirmAction('Выйти из NOVA?',state.current?'Игра �
 function gameMenu(){if(state?.current&&!dialog.open)activate()}
 function activate(){
  if(state.current){
-  session()
-  line(button('Продолжить',()=>update('resume'),'primary'),button('Закрыть игру',()=>confirmAction('Закрыть игру?','Сохраните прогресс перед выходом. Игра может запросить подтверждение.','Закрыть игру',()=>update('close'))),button('Назад',closeDialog)).firstChild.focus()
+  const game=state.games.find(game=>game.id===state.current)
+  session(game)
+  const android=game?.kind==='android'
+  const label=android?'Закрыть приложение':'Закрыть игру'
+  const hint=android?'Сохраните прогресс. NOVA остановит приложение в LDPlayer.':'Сохраните прогресс перед выходом. Игра может запросить подтверждение.'
+  line(button('Продолжить',()=>update('resume'),'primary'),button(label,()=>confirmAction(label+'?',hint,label,()=>update('close'))),button('Назад',closeDialog)).firstChild.focus()
   return
  }
  let g=items[index]
  if(!g)return noMatch()?browse():edit()
  if(g.builtin)return Arcade.start(g.id)
  if(g.review||g.missing)return edit(g)
+ if(g.kind==='android'&&!state.android?.path)return androidHub()
  update('play',g.id)
 }
 function edit(g){
+ if(g?.kind==='android')return androidEdit(g)
  if(g?.builtin)return gameDesign(g)
  show(g?.id?'Изменить игру':'Добавить игру')
  let obj={name:'',exe:'',folder:'',image:'',...g},fields={}
@@ -199,7 +209,7 @@ function edit(g){
  const local=actionButton('Файл EXE',()=>switchKind(false),'screen')
  const site=actionButton('Сайт',()=>switchKind(true),'globe')
  local.id='fileSource';site.id='webSource'
- const switcher=line(local,site);switcher.className='source-switch';switcher.hidden=!!g?.id
+ const switcher=line(local,site,actionButton('APK',androidHub,'android'));switcher.className='source-switch';switcher.hidden=!!g?.id
  const block=document.createElement('div')
  block.className='web-entry'
  const url=document.createElement('input')
@@ -358,7 +368,7 @@ function settings(){
  const rows=[...dialog.querySelectorAll('.line')]
  const tabs=line();tabs.className='tabs';dialog.firstChild.after(tabs)
  const launchNote=document.createElement('label')
- const overrides=state.games.filter(g=>!g.builtin&&g.kind!=='web'&&(g.mode&&g.mode!=='inherit'||g.size&&g.size!=='inherit'))
+ const overrides=state.games.filter(g=>!g.builtin&&!g.kind&&(g.mode&&g.mode!=='inherit'||g.size&&g.size!=='inherit'))
  launchNote.textContent='Для встраивания нужен оконный режим игры. Возврат — Ctrl + Shift + F10.'
  const reset=button('',()=>{draft.applyWindowToAll=!draft.applyWindowToAll;resetText()})
  function resetText(){reset.textContent=draft.applyWindowToAll?'✓ При сохранении применить режим и размер ко всем EXE':'Свой режим или размер у '+overrides.length+' игр · Применить общий ко всем'}
@@ -385,6 +395,10 @@ function settings(){
 }
 function tab(v){filter='';query='';favorites=v;index=0;render()}
 function inputAction(a){
+ if(busy&&dialog.open&&$('#apkCancel')){
+  if(a==='back'||a==='ok')$('#apkCancel').click()
+  return
+ }
  if(Arcade.input(a))return
  if(!state||busy)return
  if(wake())return
@@ -479,6 +493,11 @@ function inputAction(a){
  if(a==='favorite'&&g)update('fav',g.id)
 }
 document.onkeydown=e=>{
+ if(busy&&dialog.open&&$('#apkCancel')){
+  e.preventDefault()
+  if(['Escape','Enter'].includes(e.key)&&!e.repeat)$('#apkCancel').click()
+  return
+ }
  if(Arcade.keys(e))return
  if(e.key==='Delete'&&!dialog.open&&items[index]){e.preventDefault();removeGame(items[index]);return}
  if(e.key==='F7'){e.preventDefault();if(!dialog.open&&state)services();return}
@@ -588,7 +607,7 @@ function matches(g){
  if(query&&!([g.name,g.description,g.category,g.platform,g.domain].join(' ').toLowerCase().includes(query.toLowerCase())))return false
  if(filter==='recent')return !!g.last
  if(filter==='web')return g.kind==='web'
- if(filter==='rom')return !!g.rom
+ if(filter==='rom')return !!g.rom||g.kind==='android'
  if(filter==='missing')return g.missing
  return !filter||filter==='cat:'+g.category||filter==='sys:'+g.platform
 }
@@ -623,10 +642,108 @@ function collections(){
  note('Чтобы создать коллекцию, впишите её название в карточку игры.')
  choice('Назад',menu)
 }
+function androidHub(){
+ if(state.safe||state.current)return error('Откройте Android в обычном режиме и закройте активную игру')
+ show('Android · APK')
+ dialog.className='androidHub'
+ const config=state.android||{}
+ const apps=state.games.filter(g=>g.kind==='android')
+ const banner=document.createElement('div')
+ banner.className='androidBanner'
+ const heading=document.createElement('div')
+ const sub=document.createElement('small')
+ sub.textContent='ЭМУЛЯТОР   /   ANDROID'
+ const title=document.createElement('b')
+ title.textContent='LDPlayer'
+ heading.append(sub,title);banner.append(icon('android'),heading);dialog.append(banner)
+ const install=async()=>{
+  if(!state.android?.path)return configure()
+  const apk=await call('apkPick')
+  if(apk)androidPreview(apk)
+ }
+ const configure=async()=>{
+  const config=await call('apkEngine')
+  if(config){state.android=config;androidHub()}
+ }
+ note(config.path||'Установите совместимую с вашей Windows версию LDPlayer. Выберите ldconsole.exe или dnconsole.exe из его папки.')
+ const setup=button(config.path?'Сменить консоль':'Выбрать консоль',configure,config.path?'':'primary')
+ setup.id='apkEngine'
+ const index=button('Экземпляр №'+(config.index||0),()=>{
+  show('Экземпляр LDPlayer')
+  note('Введите индекс из диспетчера LDPlayer. Первый экземпляр обычно имеет номер 0. Все карточки Android этого профиля открываются в выбранном экземпляре.')
+  const field=document.createElement('input')
+  field.value=config.index||0;field.inputMode='numeric';field.maxLength=3
+  line(field)
+  line(button('Назад',androidHub),button('Сохранить',async()=>{
+   const current=await call('apkIndex',field.value)
+   if(current){state.android=current;androidHub()}
+  },'primary'))
+  field.focus()
+ })
+ line(setup,index)
+ note('Включите локальный ADB в настройках LDPlayer. Для возврата в NOVA нажмите Ctrl + Shift + F10.')
+ const add=actionButton('Выбрать APK',install,'add','primary')
+ add.id='apkPick';add.hidden=!config.path
+ line(button('Назад',emulators),...(apps.length?[button('Мои приложения · '+apps.length,()=>browse('sys:Android'))]:[]),add)
+ ;(config.path?add:setup).focus()
+}
+function androidPreview(apk){
+ show('Добавить приложение')
+ dialog.className='androidHub'
+ const name=document.createElement('input')
+ name.value=apk.name;name.maxLength=80;name.placeholder='Название приложения'
+ name.setAttribute('aria-label','Название приложения')
+ line(name)
+ note(apk.package+'\n'+apk.file).className='apkDetails'
+ note('Установка в LDPlayer №'+(state.android.index||0)+'. Используйте APK из доверенных источников. Если приложение уже есть, NOVA подключит установленную версию.')
+ const ok=button('Установить и добавить',()=>update('apkInstall',{name:name.value,package:apk.package}),'primary')
+ ok.id='apkInstall'
+ line(button('Назад',androidHub),ok).firstChild.focus()
+}
+function androidEdit(g){
+ show('Приложение Android')
+ dialog.className='androidHub'
+ const name=document.createElement('input')
+ name.value=g.name;name.maxLength=80;name.setAttribute('aria-label','Название приложения')
+ note('LDPlayer №'+(state.android?.index||0)+'   ·   '+g.package)
+ line(name)
+ const obj={...g}
+ design(obj,'')
+ line(button('Удалить',()=>removeGame(g),'danger'),button('Назад',closeDialog),
+      button('Сохранить',()=>update('save',{...obj,name:name.value}),'primary'))
+ name.focus()
+}
+async function waitAndroid(result){
+ show('Android · LDPlayer')
+ dialog.className='androidHub'
+ const status=note(result.message)
+ const cancel=choice('Прекратить ожидание',()=>{
+  cancel.disabled=true
+  cancel.textContent='Прекращаем ожидание…'
+ })
+ cancel.id='apkCancel';cancel.focus()
+ dialog.oncancel=e=>{e.preventDefault();cancel.click()}
+ busy=true
+ try{
+  while(result.androidPending){
+   await new Promise(resolve=>setTimeout(resolve,450))
+   result=await request(cancel.disabled?'apkCancel':'apkPoll',null)
+   if(result.androidPending)status.textContent=cancel.disabled?'Уже начатая установка в Android может продолжиться.':result.message
+  }
+ }catch(e){result={error:String(e)}}finally{busy=false}
+ if(result.error){
+  show('Android · LDPlayer');note(result.error)
+  choice('Настроить Android',androidHub)
+  choice('К библиотеке',closeDialog,'primary').focus()
+  return
+ }
+ return result
+}
 function emulators(){
  show('Эмуляторы');dialog.className='systems'
  note('Укажите EXE установленного эмулятора и выберите файл игры в дополнительных полях. NOVA передаст путь после аргументов.')
  choice('Добавить',()=>edit({platform:'NES'}),'primary').focus()
+ choice('Android · Установить APK',androidHub).id='androidHub'
  choice('Импортировать каталог и обложки',romImport)
  choice('Встроенный CHIP-8 · открыть в магазине',()=>Arcade.shop('chip8'))
  choice('Все платформы',()=>browse('rom'))
@@ -701,13 +818,13 @@ function powerMenu(){
  choice(sleepTimer?'Отменить таймер сна':'Таймер сна',sleepOptions)
  for(const [mode,title] of [['sleep','Сон'],['restart','Перезагрузка'],['off','Выключение компьютера']])choice(title,()=>update('power',mode))
 }
-function session(){
- show('Игра запущена')
+function session(g){
+ show(g?.kind==='android'?'Приложение запущено':'Игра запущена')
 
  line(button('Звук −',()=>call('volume','down')),button('Без звука',()=>call('volume','mute')),button('Звук +',()=>call('volume','up')))
  line(button('Снимок экрана',()=>call('shot')),button('Нагрузка',system),button('Настройки',settings))
+ if(g?.kind==='android'){note('Android · '+g.name+' · LDPlayer останется открытым после выхода из приложения.');return}
  if(!state.safe)choice('Встроить окно повторно',()=>update('embed'))
- const g=state.games.find(game=>game.id===state.current)
  if(g&&!state.safe)
   choice('Отделить окно игры',()=>update('detach'))
 }
@@ -1156,6 +1273,7 @@ const symbols={
  user:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21q0-6 8-6t8 6',
  download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
  shield:'M12 2l8 3v6q0 7-8 11-8-4-8-11V5ZM8 11l3 3 5-5',
+ android:'M4 14a8 8 0 0 1 16 0H4Zm3-6L5 4m12 4 2-4M9 11h.1m5.9 0h.1M4 17h16l-2 3H6Z',
  screen:'M3 4h18v13H3ZM8 21h8m-4-4v4',
  transfer:'M6 4v16m-4-4 4 4 4-4m8 4V4m-4 4 4-4 4 4',
  settings:'M9 5l1-2h4l1 2 4 2 2 3-1 2 1 3-2 3-4 1-1 2h-4l-1-2-4-1-2-3 1-3-1-2 2-3ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
@@ -1198,16 +1316,17 @@ function hero(g){
  }else{
   const meta=$('#info small')
   meta.textContent=''
-  meta.append(icon(g.kind==='web'?'globe':g.builtin?'pad':'screen'),[g.platform||(g.kind==='web'?'Веб':'ПК'),g.category,g.fav?'★ Избранное':''].filter(Boolean).join('   ·   '))
+  meta.append(icon(g.kind==='web'?'globe':g.kind==='android'?'android':g.builtin?'pad':'screen'),[g.platform||(g.kind==='web'?'Веб':'ПК'),g.category,g.fav?'★ Избранное':''].filter(Boolean).join('   ·   '))
   if(g.kind==='web')$('p').textContent=g.review?'Проверьте ссылку через F2':g.domain+'   ·   '+(g.description||'Откроется внутри NOVA')
+  else if(g.kind==='android')$('p').textContent=g.review?'Проверьте пакет через F2':g.description||'LDPlayer   ·   '+g.package
   else if(g.builtin)$('#info p').textContent=g.description||Arcade.description(g.id)
   else if(!g.missing&&!g.review&&g.last&&!g.description)$('p').textContent='Последний запуск '+new Date(g.last*1000).toLocaleDateString('ru')
  }
- if(g&&!g.builtin&&g.kind!=='web'&&!state.current&&!g.review&&!g.missing){
+ if(g&&!g.builtin&&!g.kind&&!state.current&&!g.review&&!g.missing){
   const mode=g.mode&&g.mode!=='inherit'?g.mode:state.prefs.mode
   $('#info small').append('   ·   '+modeNames[mode])
  }
- const play=state.current?'К игре':filtered?'Все игры':g?(g.review||g.missing?'Изменить':g.kind==='web'?'Открыть сайт':['universe','chip8'].includes(g.id)?'Открыть':'Играть'):'Добавить игру'
+ const play=state.current?'К игре':filtered?'Все игры':g?(g.review||g.missing?'Изменить':g.kind==='web'?'Открыть сайт':g.kind==='android'?'Открыть':['universe','chip8'].includes(g.id)?'Открыть':'Играть'):'Добавить игру'
  const primary=actionButton(play,activate,state.current?'play':filtered?'row':g?(g.review||g.missing?'pencil':g.kind==='web'?'globe':'play'):'add','primary')
  if(empty)primary.classList.add('pointed')
  actions.append(primary)
@@ -1250,7 +1369,8 @@ function gameActions(g){
  show(g.name)
  choice('Изменить игру',()=>edit(g)).focus()
  choice(g.fav?'Убрать из избранного':'Добавить в избранное',()=>update('fav',g.id))
- if(!g.builtin&&g.kind!=='web')choice('Копии сохранений',()=>saves(g.id))
+ if(g.kind==='android')choice('Настроить Android',androidHub)
+ if(!g.builtin&&!g.kind)choice('Копии сохранений',()=>saves(g.id))
  choice('Удалить из библиотеки',()=>removeGame(g),'danger')
  choice('Назад',closeDialog)
 }
@@ -1417,7 +1537,7 @@ async function saves(id){
  choice('Назад',()=>edit(g))
 }
 function health(){
- show('Обслуживание · 0.21'+(state.safe?' · Безопасный режим':''))
+ show('Обслуживание · 0.22'+(state.safe?' · Безопасный режим':''))
  dialog.className='maintenance'
  const report=note('Безопасный запуск — Safe.cmd. Перед откатом восстановите библиотеку старой версии по инструкции в README.txt.')
  report.style.whiteSpace='pre-wrap';report.style.overflowWrap='anywhere'
@@ -1527,7 +1647,7 @@ function design(obj,src,exe){
  return auto
 }
 function removeGame(g){
- confirmAction('Удалить «'+g.name+'»?','Карточка исчезнет из библиотеки. Файлы на диске останутся.'+(g.builtin?' Вернуть игру можно бесплатно через магазин.':''),'Удалить',()=>update(g.builtin?'removeArcade':'delete',g.id))
+ confirmAction('Удалить «'+g.name+'»?','Карточка исчезнет из библиотеки. Файлы на диске останутся.'+(g.builtin?' Вернуть игру можно бесплатно через магазин.':g.kind==='android'?' Приложение останется в LDPlayer.':''),'Удалить',()=>update(g.builtin?'removeArcade':'delete',g.id))
 }
 function gameDesign(g){
  show('Оформление · '+g.name)

@@ -5,6 +5,7 @@ import vault, sys
 import console
 import display
 import weblinks
+import android_apps
 from artstore import ArtworkStore, artwork
 
 CATALOG = {
@@ -55,12 +56,20 @@ def style_fields(g):
 
 
 def identity(g):
+    if g.get('kind')=='android':
+        return 'android',g['package']
     if g.get('kind')=='web':
         return 'web',g['url']
     return 'exe',os.path.normcase(g['exe']),os.path.normcase(g.get('rom',''))
 
 
 def validate(g):
+    if g.get('kind')=='android':
+        name=str(g.get('name','')).strip()[:80]
+        if not name:
+            raise ValueError('Введите название приложения')
+        return dict(kind='android',package=android_apps.package_id(g.get('package')),
+                    name=name,platform='Android',category='Приложения',description=str(g.get('description',''))[:512])
     if g.get('kind')=='web':
         return weblinks.card(g)
     exe = Path(g['exe'].strip().strip('"'))
@@ -88,6 +97,8 @@ def command(game):
 
 
 def missing(g):
+    if g.get('kind')=='android':
+        return False
     if g.get('kind')=='web':
         return False
     return not (Path(g['exe']).is_file() and Path(g['folder']).is_dir() and
@@ -113,7 +124,7 @@ class Library:
                 self.path.write_text(json.dumps(self.state),'utf8')
                 (directory/'repair.log').write_text('Восстановлена предыдущая копия библиотеки','utf8')
             before=directory/'library-before-0.16.json'
-            if self.state.get('version') not in ('0.16','0.17','0.18','0.19','0.20','0.21') and not before.exists():
+            if self.state.get('version') not in ('0.16','0.17','0.18','0.19','0.20','0.21','0.22') and not before.exists():
                 import shutil
                 shutil.copyfile(self.path,before)
             original=directory/'library-before-0.13.json'
@@ -151,10 +162,13 @@ class Library:
         self.remote=None
         self.updater=None
         self.driver_manager=None
+        self.android_job=None
+        self.android_player=None
+        self.apk_choice=None
         self.clock=None
 
     def _commit(self, **changes):
-        updated = {**self.state, **changes, 'version':'0.21'}
+        updated = {**self.state, **changes, 'version':'0.22'}
         if 'others' not in changes:
             before=self.state['games']+list(self.state.get('owned',{}).values())
             after=updated['games']+list(updated.get('owned',{}).values())
@@ -210,6 +224,7 @@ class Library:
         self.checkpoint(True)
         if self.remote:
             self.remote.stop.set()
+        self.apk_choice=None
         old={k:v for k,v in self.state.items() if k!='others'}
         other=self.state['others']
         if arg.get('id'):
@@ -226,7 +241,7 @@ class Library:
             new=dict(player=player,prefs=DEFAULT.copy(),games=[dict(g,autoSave=False,saveDir='',fav=False,last=0,seconds=0,plays=0) for g in old['games']])
         new=dict(new,prefs={**DEFAULT,**new['prefs']},others=other+[old])
         toggle=any(old['prefs'][k]!=new['prefs'][k] for k in ('full','compat'))
-        self._commit(**dict(dict(selected='',gs={},designed=False,unlocked=[],owned={},wish=[],days={},order=[],brand='NOVA',logo='',photo='',background='',movie=False),**new))
+        self._commit(**dict(dict(selected='',android={},gs={},designed=False,unlocked=[],owned={},wish=[],days={},order=[],brand='NOVA',logo='',photo='',background='',movie=False),**new))
         if toggle:
             window.toggle_fullscreen()
 
@@ -368,8 +383,90 @@ class Library:
         self._commit(games=games)
         return dict(self._snapshot(),added=count)
 
+    def _android(self,op,arg):
+        if self.safe or self.current or self.arcade:
+            raise ValueError('Откройте Android в обычном режиме и закройте активную игру')
+        if op=='apkPoll' or op=='apkCancel':
+            job=self.android_job
+            if not job:
+                raise ValueError('Нет операции Android')
+            if op=='apkCancel' and not job.done.is_set():
+                job.player.stop.set()
+            if not job.done.is_set():
+                return dict(androidPending=True,message=job.message)
+            self.android_job=None
+            if job.error:
+                raise ValueError(job.error)
+            if job.player.stop.is_set():
+                raise ValueError('Ожидание отменено. Проверьте состояние приложения в LDPlayer.')
+            game=job.game
+            if job.apk:
+                old=next((g for g in self.state['games'] if identity(g)==identity(game)),None)
+                if old:
+                    self._change(old['id'],review=False,name=game['name'])
+                    key=old['id']
+                else:
+                    key=uuid.uuid4().hex
+                    card=dict(game,id=key,image='',wall='',fav=False,seconds=0,last=0)
+                    self._commit(games=self.state['games']+[card],selected=key)
+                return dict(self._snapshot(),saved=key,androidNotice=job.message)
+            player=job.player
+            self.checkpoint(True)
+            self.android_player=player
+            self._pid=player.pid
+            self.current=game['id']
+            self.clock=(self.current,time.monotonic())
+            self.started=time.time()
+            self.state['selected']=self.current
+            try:
+                window.launch(player.pid,dict(display.options(dict(mode='classic',size='native')),androidWindow=player.hwnd))
+                threading.Thread(target=self._wait,args=(game,player),daemon=True).start()
+            except Exception:
+                self.android_player=self.current=self.clock=None
+                window.restore()
+                raise
+            return self._snapshot()
+        config=self.state.get('android',{})
+        if op=='apkEngine':
+            path=window.pick('android')
+            if not path:
+                return None
+            config=dict(path=str(android_apps.engine(path)),index=config.get('index',0))
+            self._commit(android=config)
+            return config
+        if op=='apkIndex':
+            config=dict(config,index=android_apps.instance(arg))
+            self._commit(android=config)
+            return config
+        if op=='apkPick':
+            self.apk_choice=None
+            path=window.pick('apk')
+            if not path:
+                return None
+            self.apk_choice=android_apps.inspect_apk(path)
+            return self.apk_choice
+        apk=None
+        if op=='apkInstall':
+            apk=self.apk_choice
+            if not apk or apk['package']!=arg.get('package'):
+                raise ValueError('Выберите APK заново')
+            game=validate(dict(kind='android',package=apk['package'],name=arg['name']))
+        else:
+            game=arg
+        player=android_apps.Player(config,game['package'],GAME_ENV)
+        job=android_apps.Job(player,game,apk)
+        threading.Thread(target=job.run,daemon=True).start()
+        self.android_job=job
+        self.apk_choice=None
+        return dict(androidPending=True,message=job.message)
+
     def request(self, op, arg=None):
         try:
+            with self.lock:
+                if self.android_job and op not in ('apkPoll','apkCancel','padStatus','get','monitor','discard','remember'):
+                    raise ValueError('Дождитесь завершения операции Android')
+                if op in ('apkEngine','apkIndex','apkPick','apkInstall','apkCancel','apkPoll'):
+                    return self._android(op,arg)
             if op=='browser':
                 self.open_frame(arg)
                 return True
@@ -604,7 +701,7 @@ class Library:
                     if not isinstance(prior['games'],list) or 'player' not in prior:
                         raise ValueError('Некорректная копия')
                     prior['prefs']={**DEFAULT,**prior['prefs']}
-                    self._commit(**dict(dict(selected='',gs={},designed=False,unlocked=[],owned={},wish=[],days={},order=[],brand='NOVA',logo='',photo='',background='',movie=False),**prior))
+                    self._commit(**dict(dict(selected='',android={},gs={},designed=False,unlocked=[],owned={},wish=[],days={},order=[],brand='NOVA',logo='',photo='',background='',movie=False),**prior))
                 elif op=='wish' and arg in CATALOG:
                     self._commit(wish=sorted(set(self.state.get('wish',[]))^{arg}))
                 elif op=='removeArcade' and arg in owned:
@@ -678,7 +775,7 @@ class Library:
                     toggle=any(prefs[k]!=self.state['prefs'][k] for k in ('full','compat'))
                     overrides={}
                     if arg.get('applyWindowToAll'):
-                        overrides['games']=[dict(g,mode='inherit',size='inherit') if g.get('kind')!='web' else g for g in games]
+                        overrides['games']=[dict(g,mode='inherit',size='inherit') if not g.get('kind') else g for g in games]
                     self._commit(**overrides,prefs=prefs,designed=self.state.get('designed',False) or any(prefs[k]!=self.state['prefs'][k] for k in ('theme','color','layout')))
                     if toggle:
                         window.toggle_fullscreen()
@@ -687,6 +784,8 @@ class Library:
                     old = next((g for g in games if g['id']==arg.get('id')), None)
                     if arg.get('id') and not old:
                         raise ValueError('Карточка уже удалена')
+                    if values.get('kind')=='android' and (not old or old.get('package')!=values['package']):
+                        raise ValueError('Добавляйте приложения через выбор APK')
                     if old and old.get('kind')!=values.get('kind'):
                         raise ValueError('Для другого типа игры создайте новую карточку')
                     if any(g!=old and identity(g)==identity(values) for g in games):
@@ -695,10 +794,10 @@ class Library:
                     if wall and wall not in self.images and (not old or old.get('wall')!=wall):
                         raise ValueError('Выберите фон заново')
                     values.update(wall=wall,review=False,**style_fields(arg))
-                    if values.get('kind')!='web':
+                    if not values.get('kind'):
                         values['keys']=arg.get('keys') if arg.get('keys') in ('arrows','wasd') else 'off'
                     img = arg.get('image','')
-                    if not img and not old and values.get('kind')!='web' and os.name=='nt' and not arg.get('blank'):
+                    if not img and not old and not values.get('kind') and os.name=='nt' and not arg.get('blank'):
                         try:
                             img=console.icon(values['exe'])
                         except Exception:
@@ -727,6 +826,8 @@ class Library:
                         if game.get('review'):
                             raise ValueError('Проверьте карточку через «Изменить» и сохраните её')
                         v = validate(game)
+                        if v.get('kind')=='android':
+                            return self._android('play',game)
                         if v.get('kind')=='web':
                             self.open_frame(v['url'],arg)
                             self._change(arg,last=time.time(),plays=game.get('plays',0)+1)
@@ -740,13 +841,18 @@ class Library:
                         self.state['selected']=arg
                         threading.Thread(target=self._wait,args=(game,proc),daemon=True).start()
                         window.launch(proc.pid,display.options({ 'mode':'classic','size':'native'}) if self.safe else display.resolve(v,self.state['prefs']))
+                elif op in ('embed','detach') and self.android_player:
+                    raise ValueError('LDPlayer работает в отдельном окне')
                 elif op=='embed' and self.current and not self.safe:
                     window.retry_inside()
                 elif op=='detach' and self.current:
                     window.detach()
                     window.resume()
                 elif op=='close' and self.current:
-                    window.close_game(self._pid)
+                    if self.android_player:
+                        self.android_player.stop.set()
+                    else:
+                        window.close_game(self._pid)
                 elif op=='resume' and self.current:
                     window.resume()
                 elif op=='exit':
@@ -759,6 +865,7 @@ class Library:
         proc.wait()
         with self.lock:
             self.current = None
+            self.android_player=None
             try:
                 self.checkpoint(True)
                 if game.get('autoSave') and game.get('saveDir') and not self.safe:
@@ -771,7 +878,8 @@ class Library:
                 self._change(game['id'],last=time.time(),plays=game.get('plays',0)+1)
             finally:
                 window.restore()
-                window.evaluate_js('sessionEnded()')
+                warning=proc.warning if isinstance(proc,android_apps.Player) else ''
+                window.evaluate_js('sessionEnded('+json.dumps(warning)+')')
 
 
 def shell_html(safe=False):
