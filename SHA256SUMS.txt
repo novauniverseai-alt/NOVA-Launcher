@@ -1,0 +1,5 @@
+a34f63d6972ca246e05a14f26e401a25c889db1bd8e5e9e3d366c333630d8336  NOVA-0.21-Win7.zip
+a8ade77f5d3aa4f2d4790c8e05e3ea260d4f1fa2b4bb7390bde22e5fce3fae83  NOVA-0.21-source.zip
+00cd1086e2793a9e6ad47676def969ec716933c5d570ae1e052473c4cced0032  NOVA-Bridge-3.0-Win7.zip
+edeeed2df21b89d1bb386358c0ad16f22b8ac6a6b915eee380fc6feeef55561b  NOVA-Pad-1.0.1-Win7-Kit.zip
+1548ea00fe016d7b304aa91bbfd73dded9d361f9708fae505fada2db858bde39  NOVA-Pad-1.0.1.apk
