@@ -113,7 +113,7 @@ class Library:
                 self.path.write_text(json.dumps(self.state),'utf8')
                 (directory/'repair.log').write_text('Восстановлена предыдущая копия библиотеки','utf8')
             before=directory/'library-before-0.16.json'
-            if self.state.get('version') not in ('0.16','0.17','0.18','0.19') and not before.exists():
+            if self.state.get('version') not in ('0.16','0.17','0.18','0.19','0.20') and not before.exists():
                 import shutil
                 shutil.copyfile(self.path,before)
             original=directory/'library-before-0.13.json'
@@ -154,7 +154,7 @@ class Library:
         self.clock=None
 
     def _commit(self, **changes):
-        updated = {**self.state, **changes, 'version':'0.19'}
+        updated = {**self.state, **changes, 'version':'0.20'}
         if 'others' not in changes:
             before=self.state['games']+list(self.state.get('owned',{}).values())
             after=updated['games']+list(updated.get('owned',{}).values())
@@ -413,22 +413,28 @@ class Library:
                 return console.sensors()
             if op=='monitor':
                 return console.monitor(self.path.parent)
-            if op in ('padReset','bridgeStart','padStatus'):
+            if op in ('padReset','bridgeStart','mobilePad','padStatus'):
                 from pad import bridge_window
                 hwnd=bridge_window()
-                modern=bool(hwnd and ctypes.windll.user32.GetPropW(ctypes.c_void_p(hwnd),'NovaBridgeV2'))
+                modern=bool(hwnd and ctypes.windll.user32.GetPropW(ctypes.c_void_p(hwnd),'NovaBridgeV3'))
                 if op=='padStatus':
                     return dict(pads=self.pads,error=self.pad_error,bridge='ready' if modern else 'old' if hwnd else 'off')
                 if self.safe or self.current or self.arcade:
                     raise ValueError('Вернитесь в библиотеку в обычном режиме')
-                if op=='bridgeStart':
+                if op in ('bridgeStart','mobilePad'):
+                    if hwnd and op=='mobilePad':
+                        if not modern:raise ValueError('Завершите старый Bridge в трее и откройте NOVA Pad заново.')
+                        if not ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hwnd),0x111,505,0):
+                            raise OSError('Откройте Bridge в трее и выберите вкладку «Телефон»')
+                        return True
                     if hwnd:
                         raise ValueError('Bridge уже запущен. Проверьте значок в трее.')
                     arch='x64' if os.getenv('PROCESSOR_ARCHITEW6432') or os.getenv('PROCESSOR_ARCHITECTURE')=='AMD64' else 'x86'
                     exe=ROOT/'Bridge'/arch/'NOVABridge.exe'
                     if sys.platform!='win32' or not exe.is_file():
                         raise ValueError('Распакуйте комплект NOVA с Bridge для Windows')
-                    subprocess.Popen([str(exe)],cwd=str(exe.parent),env=GAME_ENV)
+                    params=[str(exe)]+(['--phone'] if op=='mobilePad' else [])
+                    subprocess.Popen(params,cwd=str(exe.parent),env=GAME_ENV)
                 elif modern:
                     ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hwnd),0x111,504,0)
                 self.pad_reset.set()

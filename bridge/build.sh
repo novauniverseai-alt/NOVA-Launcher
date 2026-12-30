@@ -11,5 +11,5 @@ for arch in "${@:-x64}"; do
     cp "$SDLROOT/$triplet/bin/SDL2.dll" "$VGROOT/$arch/ViGEmClient.dll" "$dir/"
     "${triplet}-windres" --preprocessor=cat icon.rc -O coff -o "$dest/$arch-icon.o"
     "${triplet}-g++-posix" -std=c++17 -O2 -Wall -Wextra -Wno-cast-function-type -static -s -municode -mwindows -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 ${CXXFLAGS:-} \
-        -I"$SDLROOT/$triplet/include/SDL2" main.cpp "$dest/$arch-icon.o" -L"$SDLROOT/$triplet/lib" -l:libSDL2.dll.a -lwinmm -lcomdlg32 -lshell32 -ladvapi32 -lgdi32 -luser32 -o "$dir/NOVABridge.exe"
+        -I"$SDLROOT/$triplet/include/SDL2" main.cpp "$dest/$arch-icon.o" -L"$SDLROOT/$triplet/lib" -l:libSDL2.dll.a -lwinmm -lcomdlg32 -lshell32 -ladvapi32 -lgdi32 -luser32 -lws2_32 -liphlpapi -lbcrypt -o "$dir/NOVABridge.exe"
 done

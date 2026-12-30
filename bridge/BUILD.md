@@ -17,7 +17,7 @@ bash build.sh x86 x64
 DEST=/tmp/bridge-test CXXFLAGS=-DBRIDGE_TEST bash build.sh x64
 ```
 
-Output is in /tmp/nova-bridge-build. Only run the test executable in a disposable Wine prefix with no real controllers. It uses SDL virtual input, exercises config persistence and writes test-result.txt. Copy the two architecture directories together with Install-Bridge.cmd, NOVABridge.cmd, COPYING, README.txt and the licenses. For an integrated distribution put them under NOVA7/Bridge and put NOVA+Bridge.cmd next to NOVA.cmd. To build the launcher see ../package.py. The source is licensed under the repository GPLv3 terms with separate dependency notices included.
+Output is in /tmp/nova-bridge-build. Only run the test executable in a disposable Wine prefix with no real controllers. It uses SDL virtual input, exercises config persistence and writes test-result.txt. Copy the two architecture directories together with Install-Bridge.cmd, NOVA-Pad.cmd, NOVABridge.cmd, COPYING, README.txt and the licenses. For an integrated distribution put them under NOVA7/Bridge and put NOVA+Bridge.cmd next to NOVA.cmd. To build the launcher see ../package.py. The source is licensed under the repository GPLv3 terms with separate dependency notices included.
 
 ## Standalone input checks
 
@@ -27,5 +27,5 @@ The harness uses a virtual SDL controller and a separate two-window app. It
 checks actual mouse and keyboard messages and an Alt+F4 through WM_CLOSE.
 The virtual Xbox bus API is simulated for the slot retention checks. Test the
 signed bus separately on real Windows. Run `python3 package.py /path/to/win7
-/path/to/output/NOVA-0.19-Win7.zip /tmp/nova-bridge-build` from
+/path/to/output/NOVA-0.20-Win7.zip /tmp/nova-bridge-build` from
 the launcher directory to package both variants and produce the manifest.

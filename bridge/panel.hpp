@@ -4,7 +4,7 @@
 using Action=std::function<void()>;
 constexpr COLORREF bg=RGB(12,16,32),surface=RGB(23,29,50),line=RGB(42,50,77),
     ink=RGB(244,246,255),soft=RGB(172,185,213),accent=RGB(168,151,255),mint=RGB(84,229,174),gold=RGB(255,209,102);
-const wchar_t* tabs[]={L"Обзор",L"Кнопки",L"Стики",L"Профили",L"Система"};
+const wchar_t* tabs[]={L"Обзор",L"Кнопки",L"Стики",L"Профили",L"Система",L"Телефон"};
 struct Hit{RECT rect;Action run;};
 struct Panel {
     std::vector<Hit> hits;
@@ -69,7 +69,7 @@ struct Panel {
         if(dialog)return;
         HWND h=GetForegroundWindow();
         if(h!=win&&h)previous=h;
-        menu=quick;capture=-1;tab=0;select=quick?0:5;engine.reset();
+        menu=quick;capture=-1;tab=0;select=quick?0:6;engine.reset();
         RECT rc{};SystemParametersInfoW(SPI_GETWORKAREA,0,&rc,0);
         int wide=quick?400:884,high=quick?492:550;
         float ratio=std::min({1.f,(rc.right-rc.left-12)/float(wide),(rc.bottom-rc.top-44)/float(high)});
@@ -79,6 +79,31 @@ struct Panel {
         SetWindowPos(win,quick?HWND_TOPMOST:HWND_NOTOPMOST,(rc.left+rc.right-w)/2,(rc.top+rc.bottom-t)/2,w,t,SWP_SHOWWINDOW);
         if(IsIconic(win))ShowWindow(win,SW_RESTORE);
         SetForegroundWindow(win);refresh();
+    }
+    void showMobile(){
+        show();tab=5;select=5;mobile.scan();refresh();
+    }
+    void phone(){
+        bool on=mobile.enabled();
+        drawText(42,93,448,45,L"NOVA Pad   /   Android",ink,3);
+        drawText(535,99,315,32,mobile.live?L"Телефон подключён":on?L"Ожидание телефона":L"Приём выключен",mobile.live?mint:gold,1,true);
+        drawText(42,147,796,26,L"1. Подключите телефон по USB и включите USB-модем в настройках Android.",soft);
+        drawText(42,180,800,26,L"2. Выберите сеть USB (RNDIS) и включите приём только в доверенной сети.",soft);
+        Str ip=mobile.adapters.empty()?L"Нет частной сети":mobile.adapters[mobile.index].ip;
+        if(!mobile.adapters.empty())ip+=L"   /   "+mobile.adapters[mobile.index].name;
+        btn(42,224,563,44,ip,[this]{
+            if(mobile.enabled())say(L"Сначала выключите приём");
+            else if(!mobile.adapters.empty())mobile.index=(mobile.index+1)%mobile.adapters.size();
+        });
+        btn(618,224,218,44,L"Обновить список",[this]{if(!mobile.enabled())mobile.scan();else say(L"Сначала выключите приём");});
+        drawText(42,286,798,30,L"3. Введите IP и код в NOVA Pad. Телефон сможет управлять этим ПК.",soft);
+        box(42,326,794,64,bg,15);
+        drawText(58,330,760,56,on?(mobile.live?L"Подключено. Сверните Bridge для игры":mobile.code()):L"Код появится после включения приёма",on?mint:soft,on?3:1,true);
+        btn(42,411,390,46,on?L"Отключить и сбросить код":L"Включить приём",[this]{
+            if(mobile.enabled()){mobile.stop();engine.reset();}
+            else if(!mobile.start())say(L"Не удалось открыть UDP 38479. Проверьте адрес сети.");
+        },on);
+        btn(448,411,388,46,L"Вернуться в NOVA",[this]{hide(false);goNova(true);});
     }
     void quickMenu(){
         drawText(24,16,352,40,L"NOVA   /   Bridge",ink,3);
@@ -122,7 +147,7 @@ struct Panel {
         drawText(45,351,372,27,engine.connected()?(engine.confirmed?L"Ввод подтверждён":L"Нажмите кнопку или сдвиньте стик"):engine.inputError?L"Ошибка открытия USB":L"Подключите Pro Controller по USB",engine.confirmed?mint:gold,2,true);
         Str charge=engine.charge==SDL_JOYSTICK_POWER_WIRED?L"USB":engine.charge==SDL_JOYSTICK_POWER_FULL?L"Заряжен":
             engine.charge==SDL_JOYSTICK_POWER_MEDIUM?L"Средний заряд":engine.charge==SDL_JOYSTICK_POWER_LOW?L"Низкий заряд":L"Заряд неизвестен";
-        drawText(34,384,390,25,engine.fallback?L"Резервный ввод HID":engine.connected()?charge+Str(L"   ·   Игрок ")+to_wstring(engine.led):L"Нужен кабель с передачей данных",soft,0,true);
+        drawText(34,384,390,25,mobile.live?L"NOVA Pad   ·   Android":engine.fallback?L"Резервный ввод HID":engine.connected()?charge+Str(L"   ·   Игрок ")+to_wstring(engine.led):L"Нужен кабель с передачей данных",soft,0,true);
         drawText(452,104,384,28,L"Режим ввода",ink,2);
         for(int i=0;i<6;i++)btn(452+(i%2)*196,144+(i/2)*49,184,40,modes[i],[this,i]{
             edit.mode=i;engine.overrideMode=Auto;commit();
@@ -225,7 +250,7 @@ struct Panel {
         drawText(38,418,805,36,L"Шаблон заменяет клавиши текущего профиля. Другие профили сохраняются.",gold,0);
     }
     void system(){
-        drawText(37,98,812,34,L"Windows 7 SP1   /   "+Str(sizeof(void*)==8?L"x64":L"x86")+L"     •     SDL 2.30.12     •     Bridge 2.0",ink,2);
+        drawText(37,98,812,34,L"Windows 7 SP1   /   "+Str(sizeof(void*)==8?L"x64":L"x86")+L"     •     SDL 2.30.12     •     Bridge 3.0",ink,2);
         btn(37,148,391,44,boot?L"Автозапуск включён":L"Запускать при входе в Windows",[this]{boot=autorun(!boot);},boot);
         btn(447,148,395,44,L"Выбрать NOVA.cmd…",[this]{
             Str path=choose(true);
@@ -263,13 +288,13 @@ struct Panel {
         if(menu)quickMenu();
         else{
             drawText(26,12,227,52,L"NOVA  /  Bridge",ink,3);
-            for(int i=0;i<5;i++)btn(258+i*122,19,113,38,tabs[i],[this,i]{tab=i;select=i;capture=-1;},tab==i);
+            for(int i=0;i<6;i++)btn(230+i*106,19,99,38,tabs[i],[this,i]{tab=i;select=i;capture=-1;if(i==5)mobile.scan();},tab==i,0);
             box(18,78,848,403,surface,24);
             switch(tab){
                 case 0:overview();break;case 1:buttons();break;case 2:sticks();break;
-                case 3:profiles();break;case 4:system();break;
+                case 3:profiles();break;case 4:system();break;case 5:phone();break;
             }
-            drawText(27,493,660,40,GetTickCount64()<until?hint:(profile.empty()?L"Общие настройки":base(profile))+Str(L"    /    Сохранение автоматически"),soft,0);
+            drawText(27,493,660,40,GetTickCount64()<until?hint:tab==5?Str(L"При обрыве связи кнопки отпускаются через 300 мс"):(profile.empty()?L"Общие настройки":base(profile))+Str(L"    /    Сохранение автоматически"),soft,0);
             btn(700,493,165,39,L"Свернуть в трей",[this]{hide();});
         }
         RECT rc;GetClientRect(win,&rc);SetStretchBltMode(target,HALFTONE);

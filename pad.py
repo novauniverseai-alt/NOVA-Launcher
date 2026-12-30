@@ -108,7 +108,7 @@ def bridge_packet(data,now):
     if len(data)!=24:
         return None
     seq,stamp,live,bits,*axes=struct.unpack('<IIII4h',data)
-    if not seq or seq&1 or not live&1 or live&~55 or ((now-stamp)&0xffffffff)>700:
+    if not seq or seq&1 or not live&1 or live&~119 or ((now-stamp)&0xffffffff)>700:
         return None
     if live&2: # Bridge owns the pad but NOVA is not the input destination.
         return set(),[0]*6,None
@@ -245,6 +245,10 @@ def poll_devices(win,api):
                 log_pad(api,'Повторный поиск')
             packet=bridge.poll() if prefs.get('bridgePad',True) else None
             if packet is not None:defer_until=0
+            name='NOVA Pad' if bridge.flags&64 else 'NOVA Bridge'
+            if bridge.pad['name']!=name:
+                bridge.pad.update(name=name,model='NOVA Pad Android' if bridge.flags&64 else 'NOVA Bridge USB',keys=set(),d='',combo=0,verified=False)
+                report=0
             if linked!=(packet is not None):
                 linked=packet is not None
                 next_scan=0
@@ -296,7 +300,7 @@ def poll_devices(win,api):
                 flags=bridge.flags if via_bridge else 0
                 health=pad_status(p,keys,axes,raw,ready,prefs['pad'],flags)
                 if now>=report:
-                    source='Bridge · HID' if flags&16 else 'Bridge · SDL' if via_bridge else 'SDL'
+                    source='Android · USB-сеть' if flags&64 else 'Bridge · HID' if flags&16 else 'Bridge · SDL' if via_bridge else 'SDL'
                     status.append(dict(name=p['name'],health=health,source=source,keys=sorted(keys),axes=axes,layout=layout,kind=p['kind'],
                                        raw=raw,model=p['model'],instance=instance,slot=index if ready else None,
                                        mapping=mapping,battery=-1 if via_bridge else s.SDL_JoystickCurrentPowerLevel(p['joy'])))

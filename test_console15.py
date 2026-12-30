@@ -77,9 +77,9 @@ class ConsoleTests(unittest.TestCase):
         import releases
         import io
         self.assertIn('message',releases.release({'tag_name':'v0.14'}))
-        candidate=releases.release(dict(tag_name='v0.20',assets=[
-            dict(name='NOVA-0.20-Win7.zip',digest='sha256:'+'0'*64)]))
-        self.assertIn('/NOVA-Launcher/releases/download/v0.20/',candidate['url'])
+        candidate=releases.release(dict(tag_name='v0.21',assets=[
+            dict(name='NOVA-0.21-Win7.zip',digest='sha256:'+'0'*64)]))
+        self.assertIn('/NOVA-Launcher/releases/download/v0.21/',candidate['url'])
         with patch('urllib.request.urlopen',return_value=io.BytesIO(b'incomplete')):
             with self.assertRaisesRegex(ValueError,'Контрольная сумма'):
                 releases.download(candidate,self.root)

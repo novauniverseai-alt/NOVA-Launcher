@@ -2,6 +2,7 @@
 #define SDL_MAIN_HANDLED
 #define NOMINMAX
 #include "input.hpp"
+#include <winsock2.h>
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>

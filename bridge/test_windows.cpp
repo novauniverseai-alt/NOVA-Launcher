@@ -68,6 +68,16 @@ int main(){
           engine.link.data->flags==5,"NOVA button and stick through shared memory");
     SDL_JoystickSetVirtualAxis(device,0,0);
     button(A,0,45);
+    mobile.live=true;mobile.mode=Keyboard;
+    engine.cfg.center[0]=12000;
+    run(50);
+    check(engine.mode==Launcher&&engine.link.data->flags==65&&!engine.link.data->axes[0],"phone idle, ignores physical stick offset");
+    mobile.input.buttons=bit(ZR)|bit(X);mobile.input.axes[1]=-.75f;
+    run(60);
+    check(engine.link.data->flags==69&&engine.link.data->buttons==(bit(ZR)|bit(X))&&
+          engine.link.data->axes[1]<-24000,"phone input through NOVA channel");
+    mobile.stop();engine.cfg.center[0]=0;run(50);
+    check(engine.link.data->flags==1&&!engine.link.data->buttons,"phone disconnect back to neutral USB");
     engine.overrideMode=Paused;run(50);
     check((engine.link.data->flags&34)==34&&!engine.link.data->buttons,"pause signalled");
     engine.overrideMode=Auto;
@@ -106,6 +116,12 @@ int main(){
     check(b.ready&&!removed&&!sent.buttons,"transient unplug keeps neutral Xbox");
     engine.findPad(GetTickCount64()+11000);
     check(!b.ready&&removed==1,"driver slot expires after unplug");
+    engine.overrideMode=Auto;
+    mobile.live=true;mobile.mode=Keyboard;run(50);
+    mobile.input.buttons=bit(A);run(60);
+    check(engine.mode==Keyboard&&engine.output.held.count('E'),"phone key in external window without physical pad");
+    mobile.stop();run(60);
+    check(engine.output.held.empty()&&!engine.connected(),"phone disconnection releases keyboard");
     engine.close();SDL_Quit();PostMessageW(first,WM_APP+101,0,0);
     WaitForSingleObject(pi.hProcess,3000);CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
 }

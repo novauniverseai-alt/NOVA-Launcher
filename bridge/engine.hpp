@@ -1,6 +1,7 @@
 #pragma once
 #include "windows.hpp"
 #include "hid_reader.hpp"
+#include "mobile.hpp"
 const wchar_t* modes[]={L"Авто",L"Xbox 360",L"Рабочий стол",L"Клавиатура",L"Оригинал",L"Пауза",L"NOVA",L"Настройки"};
 const wchar_t* names[]={L"B",L"A",L"Y",L"X",L"−",L"HOME",L"+",L"L3",L"R3",L"L",L"R",L"↑",L"↓",L"←",L"→",L"Capture",L"ZL",L"ZR",L"Нет"};
 struct Link {
@@ -27,7 +28,8 @@ struct Link {
     }
 };
 HWND novaWindow(){
-    HWND h=FindWindowW(nullptr,L"NOVA 0.19");
+    HWND h=FindWindowW(nullptr,L"NOVA 0.20");
+    if(!h)h=FindWindowW(nullptr,L"NOVA 0.19");
     if(!h)h=FindWindowW(nullptr,L"NOVA 0.18");
     return h&&GetPropW(h,L"NovaBridgeHost")?h:nullptr;
 }
@@ -59,7 +61,7 @@ struct Engine {
     State raw{},state{};
     HidReader hid;
     bool fallback=false,confirmed=false;
-    bool connected()const{return pad||fallback;}
+    bool connected()const{return pad||fallback||mobile.live;}
     bool inputError=false;
     Tick mismatch=0;
     void routeInput(Tick now,bool fresh){
@@ -119,7 +121,7 @@ struct Engine {
     void findPad(Tick now){
         if(pad&&!SDL_GameControllerGetAttached(pad))close(now);
         if(unplugDeadline&&now>=unplugDeadline){bus.stop();unplugDeadline=0;}
-        if(connected()||now<scan)return;
+        if(pad||fallback||now<scan)return;
         inputError=false;
         scan=now+850;
         found=SDL_NumJoysticks();

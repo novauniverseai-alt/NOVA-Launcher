@@ -5,18 +5,31 @@ UINT taskbar;
 void Engine::tick(Tick now){
     float dt=last?std::min(.04f,(now-last)/1000.f):.005f;last=now;
     SDL_PumpEvents();SDL_FlushEvents(SDL_FIRSTEVENT,SDL_LASTEVENT);
-    findPad(now);
+    static bool phoneActive=false;
+    mobile.poll(now);
+    if(phoneActive!=mobile.live){
+        reset();confirmed=false;phoneActive=mobile.live;
+        if(mobile.live)unplugDeadline=0;
+        if(!mobile.live&&!pad&&!fallback)close(now);
+    }
+    if(!mobile.live)findPad(now);
     HWND h=GetForegroundWindow();
     bool host=h&&GetPropW(h,L"NovaBridgeHost");
     DWORD pid=host?DWORD(uintptr_t(GetPropW(h,L"NovaGamePID"))):0;
     if(h!=focus||gamePID!=pid)change(h,pid);
-    readPad(now);
-    selectInput(now);
+    if(mobile.live){
+        raw=mobile.input;
+        if(hasInput(raw))confirmed=true;
+    }else{
+        readPad(now);
+        selectInput(now);
+    }
     if(!connected()){
         link.publish(inputError?8:0,{});
         return;
     }
     int request=overrideMode?overrideMode:cfg.mode;
+    if(mobile.live&&mobile.mode&&!overrideMode&&request!=Paused)request=mobile.mode;
     bool required=wantsBus(request,persistent);
     if(!bus.ready||!required)bus.send({},required,now);
     int newMode=request==Auto?autoMode:request;
@@ -27,8 +40,11 @@ void Engine::tick(Tick now){
     if(h==win||panel.menu)newMode=Controls;
     if(newMode!=mode){reset();mode=newMode;}
     state=raw;
-    shape(state.axes[0],state.axes[1],0,cfg);
-    shape(state.axes[2],state.axes[3],1,cfg);
+    // The phone has its own calibrated centre, sensitivity and dead zone.
+    if(!mobile.live){
+        shape(state.axes[0],state.axes[1],0,cfg);
+        shape(state.axes[2],state.axes[3],1,cfg);
+    }
     gate.filter(state);
     int action=gestures.step(state,now);
     bool dedicated=longClose&&defaultCapture(mode,cfg);
@@ -66,8 +82,8 @@ void Engine::tick(Tick now){
     unsigned pressed=state.buttons&~previous;previous=state.buttons;
     if(raw.has(Home)){state={};pressed=0;}
     // bit 0 = connected, 1 = not routed to NOVA, 2 = actual input seen,
-    // 3 = failed to open, 4 = passive HID, 5 = deliberately paused.
-    unsigned flags=1|(mode==Launcher?0:2)|(confirmed?4:0)|(fallback?16:0)|(mode==Paused?32:0);
+    // 3 = failed to open, 4 = passive HID, 5 = deliberately paused, 6 = phone.
+    unsigned flags=1|(mode==Launcher?0:2)|(confirmed?4:0)|(mobile.live?64:fallback?16:0)|(mode==Paused?32:0);
     link.publish(flags,mode==Launcher?state:State{});
     // Keep the same system controller slot while keyboard/mouse profiles are active.
     Report report{};
@@ -100,7 +116,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             return 0;
         case WM_HOTKEY:engine.overrideMode=Paused;engine.reset();panel.show();panel.say(L"Вывод приостановлен. Выберите режим для продолжения.");return 0;
         case WM_POWERBROADCAST:
-            if(wp==PBT_APMSUSPEND||wp==PBT_APMRESUMEAUTOMATIC)engine.close();
+            if(wp==PBT_APMSUSPEND||wp==PBT_APMRESUMEAUTOMATIC){mobile.stop();engine.close();}
             return TRUE;
         case TRAY:
             if(lp==WM_LBUTTONUP)panel.show();
@@ -116,6 +132,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         case WM_COMMAND:
             if(wp==504){engine.close();engine.overrideMode=Auto;engine.bus.retry=0;return 0;}
             if(wp==501)panel.show();
+            if(wp==505)panel.showMobile();
             if(wp==502)DestroyWindow(h);
             if(wp==503){engine.overrideMode=Paused;engine.reset();}
             return 0;
@@ -135,11 +152,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
             MessageBoxW(nullptr,L"Завершите Bridge в трее перед установкой.",title,MB_ICONINFORMATION);
             return 3;
         }
-        if(other&&!GetPropW(other,L"NovaBridgeV2")){
+        if(other&&!GetPropW(other,L"NovaBridgeV3")){
             MessageBoxW(nullptr,L"Открыта старая версия Bridge. Закройте её в трее и запустите NOVA+Bridge.cmd заново.",title,MB_ICONINFORMATION);
             return 3;
         }
-        if(other&&Str(args)!=L"--tray"){PostMessageW(other,WM_COMMAND,501,0);SetForegroundWindow(other);}
+        if(other&&Str(args)!=L"--tray"){PostMessageW(other,WM_COMMAND,Str(args)==L"--phone"?505:501,0);SetForegroundWindow(other);}
         return 0;
     }
     initFiles();
@@ -171,13 +188,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     win=CreateWindowW(wc.lpszClassName,title,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
         CW_USEDEFAULT,CW_USEDEFAULT,880,550,nullptr,nullptr,instance,nullptr);
     if(!win)return 2;
-    SetPropW(win,L"NovaBridgeV2",HANDLE(1));
+    SetPropW(win,L"NovaBridgeV3",HANDLE(1));
     panel.init();taskbar=RegisterWindowMessageW(L"TaskbarCreated");
     icon.cbSize=sizeof(icon);icon.hWnd=win;icon.uID=1;icon.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;
     icon.uCallbackMessage=TRAY;icon.hIcon=wc.hIcon;lstrcpyW(icon.szTip,title);
     bool tray=Shell_NotifyIconW(NIM_ADD,&icon);
     RegisterHotKey(win,1,MOD_CONTROL|MOD_SHIFT|MOD_NOREPEAT,VK_F9);
-    if(!tray||Str(args)!=L"--tray")panel.show();
+    if(Str(args)==L"--phone")panel.showMobile();
+    else if(!tray||Str(args)!=L"--tray")panel.show();
 #ifdef BRIDGE_TEST
     int slot=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,6,16,0);
     engine.pad=SDL_GameControllerOpen(slot);
@@ -231,7 +249,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
         if(now>=paint&&IsWindowVisible(win)&&!IsIconic(win)){
             panel.refresh();paint=now+(engine.connected()?40:300);
         }
-        MsgWaitForMultipleObjectsEx(0,nullptr,engine.connected()?4:120,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        MsgWaitForMultipleObjectsEx(0,nullptr,engine.connected()?4:mobile.enabled()?20:120,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     }
     if(precision)timeEndPeriod(1);
     engine.close();SDL_Quit();
