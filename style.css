@@ -511,3 +511,17 @@ dialog.editor .stickyRow .danger{margin-right:auto}
  dialog.editor .stickyRow{margin:.3em 0 0;padding:.45em 0 0}
  .editor .studio{padding:.55em}
 }
+
+dialog.drivers[open]{width:38em}
+.drivers .busCard{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.65em;padding:1em;background:#11152b;border:1px solid #ffffff20;border-radius:.8em}
+.drivers .busCard strong{font-size:1.08em}
+.drivers .busCard span{color:#ffda91;font-size:.92em}
+.drivers .busCard span.ready{color:#73edc7}
+.drivers p{margin:.9em 0;min-height:2.8em;color:#d8def7;user-select:text}
+.drivers progress{width:100%;height:.7em;margin-bottom:.8em;appearance:none;-webkit-appearance:none}
+.drivers progress::-webkit-progress-bar{background:#0e1328;border-radius:1em}
+.drivers progress::-webkit-progress-value{background:var(--accent);border-radius:1em}
+.drivers .busActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-gap:.65em}
+.drivers .busActions button:last-child:nth-child(odd){grid-column:span 2}
+.drivers .wide{margin:.85em 0 0}
+@media(max-height:500px){dialog.drivers[open]{padding:.85em}.drivers .busCard{padding:.68em}.drivers p{margin:.6em 0}}

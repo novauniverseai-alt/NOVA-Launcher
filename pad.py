@@ -1,6 +1,6 @@
 import ctypes as c
 from ctypes import wintypes as w
-import time, os, json, sys
+import time, os, json, sys, struct, mmap
 from pathlib import Path
 
 
@@ -103,6 +103,42 @@ def mapping_for(layout,prefs,config):
     return mapping
 
 
+def bridge_packet(data,now):
+    # The producer uses an odd sequence while copying a 24-byte snapshot.
+    if len(data)!=24:
+        return None
+    seq,stamp,live,bits,*axes=struct.unpack('<IIII4h',data)
+    if not seq or seq&1 or live!=1 or ((now-stamp)&0xffffffff)>700:
+        return None
+    keys={i for i in range(16) if bits&(1<<i)}
+    for k in (16,17):
+        if bits&(1<<k):
+            keys.add(k+5)
+            axes.append(32767)
+        else:
+            axes.append(0)
+    return keys,axes,None
+
+
+class BridgePad:
+    def __init__(self):
+        self.pad=dict(ptr=None,joy=None,model='NOVA Bridge USB',name='NOVA Bridge',kind='switch',
+                      keys=set(),repeat=0,d='',combo=0)
+        try:
+            self.view=mmap.mmap(-1,24,tagname=r'Local\NovaBridgePadV1')
+        except (OSError,ValueError):
+            self.view=None
+
+    def poll(self):
+        if self.view is None:
+            return None
+        for _ in range(3):
+            snapshot=self.view[:]
+            if snapshot[:4]==self.view[:4] and not snapshot[0]&1:
+                return bridge_packet(snapshot,c.windll.kernel32.GetTickCount())
+        return None
+
+
 def listen(win,api):
     stop = win.stop
     u = c.windll.user32
@@ -119,6 +155,8 @@ def listen(win,api):
         return
     setup(s)
     pads={}
+    bridge=BridgePad()
+    linked=False
     next_scan=report=0
     previous=None
     held=['','']
@@ -135,20 +173,29 @@ def listen(win,api):
             now=time.monotonic()
             s.SDL_PumpEvents()
             s.SDL_FlushEvents(0,65535)
+            packet=bridge.poll()
+            if linked!=(packet is not None):
+                linked=packet is not None
+                next_scan=0
+                bridge.pad.update(keys=set(),d='',combo=0)
             if now>next_scan:
                 next_scan=now+.8
                 for key,p in list(pads.items()):
-                    if not s.SDL_JoystickGetAttached(p['joy']):
+                    if not s.SDL_JoystickGetAttached(p['joy']) or (linked and p.get('pro')):
                         close_pad(s,p)
                         del pads[key]
                 for i in range(s.SDL_NumJoysticks()):
                     key=s.SDL_JoystickGetDeviceInstanceID(i)
                     if key<0 or key in pads:
                         continue
+                    if linked and (s.SDL_GameControllerTypeForIndex(i)==5 or
+                                   (s.SDL_JoystickGetDeviceVendor(i)&65535,s.SDL_JoystickGetDeviceProduct(i)&65535)==(0x057e,0x2009)):
+                        continue
                     p=open_pad(s,i)
                     if p:
+                        p['pro']=s.SDL_GameControllerTypeForIndex(i)==5 or p['model'].startswith('057e:2009:')
                         pads[key]=p
-                api.connected=bool(pads)
+                api.connected=linked or bool(pads)
             prefs=api.state['prefs']
             pid=w.DWORD()
             u.GetWindowThreadProcessId(w.HWND(u.GetForegroundWindow()),c.byref(pid))
@@ -163,22 +210,26 @@ def listen(win,api):
             if api.current and not api.safe and pid.value==api._pid:
                 mode=next((g.get('keys') for g in api.state['games'] if g['id']==api.current),None)
             index=-1
-            for instance,p in pads.items():
+            devices=[(-2,bridge.pad),*pads.items()] if linked else pads.items()
+            for instance,p in devices:
+                via_bridge=instance==-2
                 config=prefs['devices'].get(p['model'],{})
                 layout=config.get('layout',p['kind'])
-                ready=bool(p['ptr'] or config.get('raw'))
+                ready=via_bridge or bool(p['ptr'] or config.get('raw'))
                 if ready:
                     index+=1
                 slot=prefs.get('slots',{}).get(str(index),{})
                 ptr=p['ptr']
-                keys,axes,raw=read_pad(s,p,dict(config,dead=slot.get('dead',prefs['dead'])))
+                keys,axes,raw=packet if via_bridge else read_pad(s,p,dict(config,dead=slot.get('dead',prefs['dead'])))
                 pressed,p['keys']=keys-p['keys'],keys
                 mapping=mapping_for(layout,prefs,config)
                 if now>=report:
                     status.append(dict(name=p['name'],keys=sorted(keys),axes=axes,layout=layout,kind=p['kind'],
                                        raw=raw,model=p['model'],instance=instance,slot=index if ready else None,
-                                       mapping=mapping,battery=s.SDL_JoystickCurrentPowerLevel(p['joy'])))
+                                       mapping=mapping,battery=-1 if via_bridge else s.SDL_JoystickCurrentPowerLevel(p['joy'])))
                 if not ready or not prefs['pad']:
+                    continue
+                if via_bridge and (not prefs.get('bridgePad',True) or not active or win.host_active or getattr(win,'browser',None)):
                     continue
                 if 5 in pressed and (api.current or web):
                     win.restore()
@@ -253,9 +304,6 @@ def listen(win,api):
                         u.mouse_event(2,0,0,0,0)
                         u.mouse_event(4,0,0,0,0)
                 if action and action!='click':
-                    power=int(slot.get('rumble',10 if prefs['rumble'] else 0)*550)
-                    if power and action in ('left','right','ok'):
-                        s.SDL_JoystickRumble(p['joy'],power,power*3//4,45)
                     win.evaluate_js('padInput('+json.dumps(action)+','+str(index)+')')
             send_keys(wanted)
             for i,d in enumerate(directions):
@@ -270,6 +318,7 @@ def listen(win,api):
                     win.evaluate_js('controller('+json.dumps(', '.join(p['name'] for p in status))+','+json.dumps(summary)+')')
                 report=now+.1
     finally:
+        if bridge.view is not None:bridge.view.close()
         send_keys(set())
     for p in pads.values():
         close_pad(s,p)

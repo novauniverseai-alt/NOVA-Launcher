@@ -43,7 +43,7 @@ GAME_ENV = os.environ.copy()
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.getenv('LOCALAPPDATA', Path.home())) / 'NOVA'
 DEFAULT = dict(devices={},copies=5,uiSize=100,showFps=False,webApp=False,miniBrowser=False,animated=True,slots={},mode='classic',scale='native',arcadeMode='inside',arcadeScale=100,full=True, motion='normal', color='#aa93ff', swap=False, dead=45, sort='recent', pad=True,
-               theme='galaxy',quality='standard',layout='row',sound=True,rumble=False,
+               theme='galaxy',quality='standard',layout='row',sound=True,bridgePad=True,
                idle=5,buttons={},center=[0,0],cursor=False,overlay=False,boot=True, fps=30)
 
 
@@ -147,6 +147,7 @@ class Library:
         self.images = {}
         self.remote=None
         self.updater=None
+        self.driver_manager=None
         self.clock=None
 
     def _commit(self, **changes):
@@ -343,6 +344,15 @@ class Library:
                     raise ValueError('Браузер доступен из библиотеки в обычном режиме')
                 window.open_browser(weblinks.address(arg) if arg else '')
                 return True
+            if op=='driver':
+                if self.safe:
+                    raise ValueError('Управление драйвером отключено в безопасном режиме')
+                if arg in ('install','update','remove') and (self.current or self.arcade or self.clock):
+                    raise ValueError('Перед изменением драйвера завершите игру или веб-сеанс.')
+                if self.driver_manager is None:
+                    from driver import DriverManager
+                    self.driver_manager=DriverManager(self.path.parent)
+                return self.driver_manager.request(arg)
             if op=='release':
                 if self.safe:
                     raise ValueError('Недоступно в безопасном режиме')

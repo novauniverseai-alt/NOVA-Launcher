@@ -161,6 +161,8 @@ class Desktop(QWebEngineView):
         self.form_poll.setInterval(350)
         self.form_poll.timeout.connect(self.check_website)
         self.setWindowTitle('NOVA 0.18')
+        if sys.platform=='win32':
+            c.windll.user32.SetPropW(w.HWND(int(self.winId())),'NovaBridgeHost',w.HANDLE(1))
         area=Application.primaryScreen().availableGeometry()
         self.setMinimumSize(min(640,area.width()),min(400,area.height()))
         self.resize(min(1000,area.width()),min(640,area.height()))
@@ -216,6 +218,8 @@ new QWebChannel(qt.webChannelTransport, channel=>{
 
     def ready(self, ok):
         if ok and not self.api.safe and sys.platform=='win32':
+            # Stage the pinned installer without blocking the Qt event loop.
+            self.api.request('driver','auto')
             from pad import listen
             threading.Thread(target=listen,args=(self,self.api),daemon=True).start()
 
@@ -248,6 +252,8 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             self.browser.raise_()
             return
         self.browser=MiniBrowser(self,address,game_key)
+        if sys.platform=='win32':
+            c.windll.user32.SetPropW(w.HWND(int(self.winId())),'NovaBrowser',w.HANDLE(1))
         self.execute('browserVisible(true)')
 
     def close_browser(self):
@@ -258,6 +264,8 @@ new QWebChannel(qt.webChannelTransport, channel=>{
         view.hide()
         view.deleteLater()
         self.setFocus()
+        if sys.platform=='win32':
+            c.windll.user32.RemovePropW(w.HWND(int(self.winId())),'NovaBrowser')
         self.execute('browserVisible(false)')
         if view.game_key and self.api.clock and self.api.clock[0]==view.game_key:
             self.execute("update('stopWeb')")
@@ -399,10 +407,29 @@ new QWebChannel(qt.webChannelTransport, channel=>{
     def nativeEvent(self,kind,message):
         if sys.platform=='win32':
             msg=w.MSG.from_address(int(message))
+            if msg.message==0x8000+232:
+                pid=int(msg.wParam)
+                QTimer.singleShot(0,lambda:self.bridge_close(pid))
+                return True,0
+            if msg.message==0x8000+231:
+                QTimer.singleShot(0,self.open_menu if self.api.current else self.foreground)
+                return True,0
             if msg.message==0x0312 and msg.wParam==417:
                 QTimer.singleShot(0,self.open_menu)
                 return True,0
         return super().nativeEvent(kind,message)
+
+    def bridge_close(self,pid):
+        # Alt+F4 on the Qt parent would close the launcher. Ask the embedded
+        # game for a standard close, rechecking ownership after the Qt event.
+        g=self.game
+        if (self.host_active and self.isActiveWindow() and self.api.current and g
+                and g.parent and self.api._pid==g.pid==pid and g.hwnd):
+            try:
+                g.request_close(g.hwnd)
+            except OSError as exc:
+                self.open_menu()
+                self.execute('error('+json.dumps(str(exc))+')')
 
     def open_menu(self):
         if self.api.current:
@@ -520,7 +547,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
                 self.setWindowOpacity(1)
                 self.build_host()
                 g.attach(int(self.surface.winId()))
-                self.host_active=True
+                self.set_host_active(True)
                 self.exit_button.hide()
                 self.poll.start()
             elif g.config['mode']=='above' and g.config.get('mirror')=='on':
@@ -548,13 +575,22 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             text=str(exc)
         self.execute('error('+json.dumps(text+'. Проверьте окно игры через Alt+Tab.')+')')
 
+    def set_host_active(self,active):
+        self.host_active=active
+        if sys.platform=='win32':
+            hwnd=w.HWND(int(self.winId()))
+            if active and self.game:
+                c.windll.user32.SetPropW(hwnd,'NovaGamePID',w.HANDLE(self.game.pid))
+            else:
+                c.windll.user32.RemovePropW(hwnd,'NovaGamePID')
+
     def detach(self):
         self.poll.stop()
         self.stop_mirror()
         if self.game:
             self.game.detach()
             self.game.config['mode']='above'
-        self.host_active=False
+        self.set_host_active(False)
         if self.host:
             self.host.hide()
             self.host.deleteLater()
@@ -576,7 +612,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             self.minimize()
         elif self.host and self.game.ours(self.game.hwnd):
             self.setWindowOpacity(1)
-            self.host_active=True
+            self.set_host_active(True)
             self.arrange()
             self.host.show()
             self.host.raise_()
@@ -609,7 +645,7 @@ new QWebChannel(qt.webChannelTransport, channel=>{
             self.release()
         self.exit_button.hide()
         if self.host:
-            self.host_active=False
+            self.set_host_active(False)
             self.host.hide()
         self.showFullScreen() if not self.api.safe and self.api.state['prefs']['full'] else self.showNormal()
         self.setWindowOpacity(0.90 if self.api.current and self.api.state['prefs']['overlay'] else 1)

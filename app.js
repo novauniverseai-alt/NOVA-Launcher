@@ -326,7 +326,7 @@ function settings(){
  option('Прокрутка и частицы · FPS','fps',{30:'30',60:'60'})
  option('Карточки','layout',{row:'Лента',grid:'Сетка'})
  option('Звуки меню','sound',yn)
- option('Вибрация','rumble',yn)
+ option('Управление NOVA Bridge','bridgePad',yn)
  option('Правый стик как мышь','cursor',yn)
  option('Полупрозрачное меню','overlay',yn)
  option('Заставка при запуске','boot',yn)
@@ -670,8 +670,69 @@ function devicePrefs(p,change){
  else delete devices[p.model]
  return update('prefs',{...state.prefs,devices})
 }
+function drivers(initial='auto'){
+ show('Драйвер Xbox 360')
+ dialog.className='drivers'
+ const card=document.createElement('div')
+ card.className='busCard'
+ const product=document.createElement('strong'),version=document.createElement('span')
+ card.append(product,version);dialog.append(card)
+ const description=note('Проверка версии…')
+ description.setAttribute('role','status')
+ const progress=document.createElement('progress')
+ progress.hidden=true;progress.setAttribute('aria-label','Загрузка установщика')
+ dialog.append(progress)
+ const actions=document.createElement('div')
+ actions.className='busActions'
+ dialog.append(actions)
+ const back=choice('Назад к геймпадам',controls)
+ back.focus()
+ let last='',seq=0
+ function confirmDriver(action,label,message){
+  show(label+'?')
+  note(message)
+  line(button('Отмена',()=>drivers('poll')),button(label,()=>drivers(action),action==='remove'||action==='clear'?'danger':'primary')).firstChild.focus()
+ }
+ async function run(action){
+  const token=++seq
+  let r
+  try{r=await request('driver',action)}catch(e){r={error:String(e)}}
+  if(seq!==token||!card.isConnected||!dialog.open)return
+  if(!r||r.error){description.textContent=r?.error||'Не удалось получить состояние.';return}
+  product.textContent='ViGEmBus   ·   '+r.version
+  version.textContent=!r.supported?'Windows 7 SP1':r.installed?(r.installed==='?'?'Версия неизвестна':'Установлен '+r.installed):'Не установлен'
+  version.classList.toggle('ready',!!r.installed&&!r.older)
+  progress.hidden=r.phase!=='download'
+  progress.max=r.size;progress.value=r.progress
+  description.textContent=r.message+(progress.hidden?'':'   '+Math.floor(100*r.progress/r.size)+' %')
+  const signature=JSON.stringify([r.waiting,r.phase,r.cached,r.stored,r.installed,r.older,r.direct])
+  if(last!==signature){
+   const restore=actions.contains(document.activeElement)||document.activeElement===back
+   last=signature;actions.textContent=''
+   function item(label,fn,cls=''){actions.append(button(label,fn,cls))}
+   if(r.phase==='download')item('Отменить загрузку',()=>run('cancel'))
+   if(!r.waiting&&r.supported){
+    if(!r.installed&&!r.cached)item('Скачать · 14,1 МБ',()=>run('download'),'primary')
+    if((!r.installed&&r.cached)||r.older){
+     const verb=r.older?'Обновить':'Установить'
+     item(verb+' ViGEmBus',()=>confirmDriver(r.older?'update':'install',verb+' ViGEmBus',
+       'Версия '+r.version+' для Windows 7 SP1. Закройте игры и завершите Bridge в трее. NOVA проверит файл и подпись. Завершите установку в мастере Windows. Не используйте старый автообновлятор ViGEm.'),'primary')
+    }
+    item('Проверить версию',()=>run('check'))
+    if(r.installed)item('Удалить драйвер',()=>confirmDriver('remove','Удалить драйвер',
+     'ViGEmBus используется во всей системе. Виртуальные геймпады в других программах тоже могут перестать работать. Закройте игры и Bridge. '+(r.direct?'Windows запросит подтверждение.':'Откроется список программ Windows для удаления ViGEmBus.')),'danger')
+    if(r.stored)item('Удалить установщик',()=>confirmDriver('clear','Удалить установщик',
+     'Будет удалён только скачанный EXE. Автоматическая загрузка отключится. Установленный драйвер продолжит работать.'))
+   }
+   if(restore)(actions.firstChild||back).focus()
+  }
+  if(r.waiting)setTimeout(()=>{if(seq===token&&dialog.open&&card.isConnected)run('poll')},350)
+ }
+ run(initial)
+}
 function controls(){
  show('Геймпады')
+ if(!state.safe)choice('Драйвер Xbox 360   ·   ViGEmBus  ›',()=>drivers())
  const report=note('Поиск устройств…')
  report.style.whiteSpace='pre-line'
  const map=document.createElement('div');map.className='padMap';dialog.append(map)
@@ -704,7 +765,8 @@ function controls(){
  choice('Проверить кнопки · 10 секунд',()=>{
   report.dataset.testing='true'
   setTimeout(()=>delete report.dataset.testing,10000)
- }).focus()
+ })
+ dialog.querySelector('button').focus()
  line(button('Геймпад 1',()=>padPrefs(0)),button('Геймпад 2',()=>padPrefs(1)))
  choice('Общая раскладка',()=>remap())
  choice('Сбросить настройки всех геймпадов',()=>confirmAction('Сбросить настройки?','Будут сброшены все назначения, включая USB-геймпады этого профиля.','Сбросить',()=>update('prefs',{...state.prefs,buttons:{},center:[0,0],swap:false,slots:{},devices:{}})))
@@ -1236,8 +1298,8 @@ function health(){
 }
 function padPrefs(slot){
  show('Геймпад '+(slot+1))
- const p=state.prefs,slots={...p.slots},v={dead:p.dead,rumble:p.rumble?35:0,...slots[slot]}
- for(const [k,text,steps] of [['dead','Мёртвая зона, %',[10,20,25,30,45,55,65]],['rumble','Вибрация, %',[0,15,35,60,100]]]){
+ const p=state.prefs,slots={...p.slots},v={dead:p.dead,...slots[slot]}
+ for(const [k,text,steps] of [['dead','Мёртвая зона, %',[10,20,25,30,45,55,65]]]){
   const b=button('',()=>b.cycle(1))
   b.cycle=d=>{v[k]=steps[(steps.indexOf(v[k])+steps.length+d)%steps.length];b.textContent=v[k]+'  ›'}
   b.cycle(0);line(text,b)

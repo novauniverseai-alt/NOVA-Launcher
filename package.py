@@ -2,7 +2,8 @@
 
 Unpack Python 3.8.10 x86 into a staging directory. Install requirements.txt
 into its lib subdirectory with pip --target. Pass the staging directory
-and desired output path as arguments.
+and desired output path as arguments. An optional third argument points
+to the directory with the compiled Bridge x86 and x64 subdirectories.
 """
 from pathlib import Path
 import sys
@@ -11,7 +12,29 @@ from zipfile import ZipFile, ZIP_DEFLATED
 root = Path(__file__).resolve().parent
 runtime = Path(sys.argv[1])
 assert (runtime/'lib/pygame/SDL2.dll').exists()
+bridge_files={}
+if len(sys.argv)>3:
+    out=Path(sys.argv[3])
+    for arch, machine in [('x86',0x14c),('x64',0x8664)]:
+        for name in ['NOVABridge.exe','ViGEmClient.dll','SDL2.dll']:
+            file=out/arch/name
+            content=file.read_bytes()
+            pos=int.from_bytes(content[60:64],'little')
+            assert content[pos:pos+6]==b'PE\0\0'+machine.to_bytes(2,'little'), file
+            if name.endswith('.exe'):
+                assert b'test-result.txt' not in content
+            bridge_files[arch+'/'+name]=file
+    for name in ['NOVABridge.cmd','Install-Bridge.cmd','LICENSE-ViGEmClient.txt','LICENSE-SDL.txt','README.txt']:
+        bridge_files[name]=root/'bridge'/name
+    bridge_files['COPYING']=root/'COPYING'
+    with ZipFile(Path(sys.argv[2]).parent/'NOVA-Bridge-1.1-Win7.zip','w',ZIP_DEFLATED) as standalone:
+        for name,file in bridge_files.items():
+            standalone.write(file,'Bridge/'+name)
 with ZipFile(sys.argv[2],'w',ZIP_DEFLATED,compresslevel=1) as z:
+    if bridge_files:
+        z.write(root/'bridge'/'NOVA+Bridge.cmd','NOVA7/NOVA+Bridge.cmd')
+        for name,file in bridge_files.items():
+            z.write(file,'NOVA7/Bridge/'+name)
     for p in root.iterdir():
         if p.is_file() and p.suffix in {'.py','.js','.html','.css','.txt','.cmd'} or p.name=='COPYING':
             z.write(p,'NOVA7/'+p.name)

@@ -9,6 +9,15 @@ import pad
 
 
 class Controllers(unittest.TestCase):
+    def test_bridge(self):
+        import struct
+        def packet(sequence=2,on=1):
+            return struct.pack('<IIII4h',sequence,0xfffffffe,on,2|(1<<17),-1000,3000,0,-9)
+        self.assertEqual(pad.bridge_packet(packet(),3),({1,22},[-1000,3000,0,-9,0,32767],None))
+        for sample in (packet(3),packet(0),packet(on=0),b''):
+            self.assertIsNone(pad.bridge_packet(sample,3))
+        self.assertIsNone(pad.bridge_packet(packet(),800))
+
     def test_layouts(self):
         for kind,layout,confirm in [(1,'xbox',0),(2,'xbox',0),(3,'ps',0),(4,'ps',0),
                                     (7,'ps',0),(5,'switch',1),(11,'switch',1),(13,'switch',1)]:

@@ -7,12 +7,27 @@ import nova
 def smoke():
     from desktop import Application, Desktop
     from PyQt5.QtCore import QTimer
+    from unittest.mock import Mock
     app = Application(['NOVA-test'])
+    host=Mock(host_active=True)
+    host.api._pid=host.game.pid=42
+    host.isActiveWindow.return_value=True
+    Desktop.bridge_close(host,77)
+    host.isActiveWindow.return_value=False
+    Desktop.bridge_close(host,42)
+    host.game.request_close.assert_not_called()
+    host.isActiveWindow.return_value=True
+    Desktop.bridge_close(host,42)
+    host.game.request_close.assert_called_once_with(host.game.hwnd)
     with tempfile.TemporaryDirectory() as path:
         folder = Path(path)
         exe = folder/'Пример.exe'
         exe.touch()
         api = nova.Library(folder)
+        api.driver_manager=Mock()
+        api.driver_manager.request.return_value=dict(supported=True, waiting=False, phase='done',
+            installed='1.16.115',older=True,version='1.16.116',cached=True,stored=True,
+            direct=True,message='Тест',size=1,progress=0)
         api.state["prefs"].update(boot=False,sound=False)
         html = (nova.ROOT/'index.html').read_text('utf8')
         for name in ['style.css','scene.js','app.js','arcade.js']:
@@ -35,7 +50,10 @@ def smoke():
             ("!!keysPanel","keyAction('ok');keyAction('back');closeDialog();profiles();player(false);dialog.querySelector('input').value='Аня';dialog.querySelector('.primary').click()"),
             ("state.player.name==='Аня'&&!items[0].fav","update('profile',{id:'main'})"),
             ("state.player.id==='main'&&items[0].fav","browse('missing')"),
-            ("!items.length","browse();stats();controls();remap();closeDialog();emulators()"),
+            ("!items.length","browse();stats();controls();inputAction('ok')"),
+            ("dialog.classList.contains('drivers')&&document.activeElement.textContent==='Обновить ViGEmBus'","inputAction('ok')"),
+            ("document.activeElement.textContent==='Отмена'","inputAction('ok')"),
+            ("!!dialog.querySelector('.busActions button')","closeDialog();remap();closeDialog();emulators()"),
             ("dialog.open&&dialog.innerText.includes('NES')","closeDialog();Arcade.shop()"),
             ("!!document.querySelector('.product.picked')","inputAction('ok');inputAction('ok')"),
             ("state.credits===30&&!document.querySelector('.receipt')","inputAction('ok')"),
@@ -66,6 +84,7 @@ def smoke():
         result=app.exec_()
         if result or cmds:
             raise RuntimeError('Incomplete Qt checks: '+str(cmds))
+        assert all(c.args[0] in ("auto","poll") for c in api.driver_manager.request.call_args_list)
         assert opened==['https://example.org/play']
         assert nova.Library(folder).state['games'][-1]['url']=='https://example.org/play'
         print('Qt bridge and UI OK')
