@@ -28,6 +28,16 @@ with sync_playwright() as pw:
     check('last[0]===(2|(1<<17)) && last[1]>15000')
     touch('touchEnd',[])
     check('last[0]===0 && last[1]===0')
+    trace=[]
+    def capture():
+        trace.append(' '.join(map(str,page.evaluate('last'))))
+    tap('#settings');page.select_option('#output',index=3);tap('#close')
+    touch('touchStart',[(900,241)])
+    check('last[0]===2 && last[5]===3')
+    capture()
+    touch('touchEnd',[])
+    check('last[0]===0')
+    capture()
     tap('#edit');tap('[aria-label="A"]')
     snapshot('remap')
     tap('#choices button:nth-child(4)');tap('#close')
@@ -41,9 +51,26 @@ with sync_playwright() as pw:
     page.reload()
     check('cfg.map[1]===3&&cfg.pos[1][0]<920')
     touch('touchStart',[(856,229)])
-    check('last[0]===8')
+    check('last[0]===8 && last[5]===3')
+    capture()
     touch('touchCancel',[])
     check('last[0]===0')
+    capture()
+    touch('touchStart',[(856,229)])
+    capture()  # Replay ends with X still pressed to test disconnect.
+    touch('touchEnd',[])
+    # Both the remapped A and the original X send X. Release each one first.
+    for released in [1,3]:
+        touch('touchStart',[(856,229),(831,172)])
+        check('points.size===2 && last[0]===8')
+        page.evaluate('''i=>{
+            const id=[...points].find(([id,t])=>t.i===i)[0];
+            buttons[i].dispatchEvent(new PointerEvent('pointerup',{pointerId:id}));
+        }''',released)
+        check('points.size===1 && last[0]===8')
+        touch('touchEnd',[])
+        check('points.size===0 && last[0]===0')
+    print('OK two controls mapped to X, both release orders')
     tap('#edit');tap('[aria-label="A"]')
     tap('#choices button:last-child');tap('#close');tap('#done')
     touch('touchStart',[(856,229)])
@@ -72,5 +99,7 @@ with sync_playwright() as pw:
         page.wait_for_timeout(80)
         check('buttons.every(b=>{let r=b.getBoundingClientRect();return r.left>=0&&r.top>0&&r.right<=innerWidth&&r.bottom<=innerHeight})')
     assert not errors,errors
+    if os.getenv('PAD_TRACE'):
+        Path(os.environ['PAD_TRACE']).write_text('\n'.join(trace)+'\n', encoding='ascii')
     print('OK multi-touch, analog axes, cancel, editor, persistent profiles, mode, tilt, pairing, sizes')
     browser.close()

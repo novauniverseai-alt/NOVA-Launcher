@@ -113,7 +113,7 @@ class Library:
                 self.path.write_text(json.dumps(self.state),'utf8')
                 (directory/'repair.log').write_text('Восстановлена предыдущая копия библиотеки','utf8')
             before=directory/'library-before-0.16.json'
-            if self.state.get('version') not in ('0.16','0.17','0.18','0.19','0.20') and not before.exists():
+            if self.state.get('version') not in ('0.16','0.17','0.18','0.19','0.20','0.21') and not before.exists():
                 import shutil
                 shutil.copyfile(self.path,before)
             original=directory/'library-before-0.13.json'
@@ -154,7 +154,7 @@ class Library:
         self.clock=None
 
     def _commit(self, **changes):
-        updated = {**self.state, **changes, 'version':'0.20'}
+        updated = {**self.state, **changes, 'version':'0.21'}
         if 'others' not in changes:
             before=self.state['games']+list(self.state.get('owned',{}).values())
             after=updated['games']+list(updated.get('owned',{}).values())
@@ -774,6 +774,20 @@ class Library:
                 window.evaluate_js('sessionEnded()')
 
 
+def shell_html(safe=False):
+    # Keep the Qt page self-contained. Only inline the bundled images once.
+    html = (ROOT/'index.html').read_text('utf8')
+    for name in ['style.css','console.css','scene.js','app.js','arcade.js']:
+        html = html.replace('/*'+name+'*/',(ROOT/name).read_text('utf8'))
+    pack={}
+    if not safe:
+        for key in ('horizon','spark3','drift','coil','blocks','night','colony'):
+            file=ROOT/'visuals'/(key+'.webp')
+            if file.is_file():
+                pack[key]='data:image/webp;base64,'+base64.b64encode(file.read_bytes()).decode('ascii')
+    return html.replace('/*artPack*/{}', json.dumps(pack))
+
+
 def run():
     global window
     from desktop import Application as QApplication, Desktop, QLabel, Qt
@@ -787,9 +801,7 @@ def run():
     loading.show()
     app.processEvents()
     api = Library(DATA)
-    html = (ROOT/'index.html').read_text('utf8')
-    for name in ['style.css','scene.js','app.js','arcade.js']:
-        html = html.replace('/*'+name+'*/',(ROOT/name).read_text('utf8'))
+    html = shell_html(api.safe)
     if api.safe or not api.state['prefs']['boot']:
         html=html.replace('id="loading16"', 'id="loading16" hidden')
     window = Desktop(api, html)

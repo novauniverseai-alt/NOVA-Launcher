@@ -14,6 +14,6 @@ java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 
 "$BUILD_TOOLS/d8" --min-api 24 --lib "$ANDROID_JAR" --output "$out" "$out"/classes/app/nova/pad/*.class
 (cd "$out"; zip -q app.apk classes.dex)
 "$BUILD_TOOLS/zipalign" -f 4 "$out/app.apk" "$out/aligned.apk"
-apk=${APK:-NOVA-Pad-1.0.apk}
+apk=${APK:-NOVA-Pad-1.0.1.apk}
 "$BUILD_TOOLS/apksigner" sign --ks "$PAD_KEYSTORE" --ks-pass env:PAD_PASS --out "$apk" "$out/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose "$apk"

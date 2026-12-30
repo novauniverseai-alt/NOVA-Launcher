@@ -69,6 +69,10 @@ public class MainActivity extends Activity implements SensorEventListener {
             PadLink target=link;
             if(target!=null)target.input(buttons,x,y,u,v,mode);
         }
+        @JavascriptInterface public void clear(int mode){
+            PadLink target=link;
+            if(target!=null)target.clear(mode);
+        }
         @JavascriptInterface public void steer(boolean enabled){
             runOnUiThread(()->{
                 sensors.unregisterListener(MainActivity.this);

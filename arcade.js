@@ -124,6 +124,7 @@ const Arcade=(()=>{
   ctx.restore()
  }
  function art(id){
+  if(artPack[id])return artPack[id]
   if(covers[id])return covers[id]
   const c=document.createElement('canvas');c.width=W;c.height=H
   ctx=c.getContext('2d')
@@ -165,7 +166,7 @@ const Arcade=(()=>{
   root.querySelector('.wallet').textContent='◆  '+state.credits
   state.catalog.forEach((g,i)=>{
    const b=button('',()=>{if(i===selected)details();else choose(i)},'product')
-   const img=document.createElement('img');img.src=art(g.id)
+   const img=document.createElement('img');img.src=art(g.id);if(artPack[g.id])img.className="illustration"
    const name=document.createElement('b');name.textContent=g.name
    const info=document.createElement('span');info.textContent=g.genre
    const price=document.createElement('i');price.textContent=owned(g.id)?'✓ В библиотеке':state.owned?.[g.id]?'Вернуть':g.price?'◆ '+g.price:'Бесплатно'
@@ -1148,5 +1149,5 @@ const Arcade=(()=>{
    remoteTimeout=setTimeout(()=>direction(''),350)
   }else input(key)
  }
- return {shop,enrich,art,start,keys,input,direction,second,duo,remote,active:()=>!!view}
+ return {shop,enrich,art,description:id=>meta[id]?.blurb,start,keys,input,direction,second,duo,remote,active:()=>!!view}
 })()

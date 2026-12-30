@@ -1,0 +1,45 @@
+"""Keyboard events on the offline NOVA Pad remapping check."""
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'),headless=True)
+    p=browser.new_page(viewport={'width':800,'height':600})
+    p.set_content(Path(__file__).with_name('NOVA-Pad-Test.html').read_text())
+    def check(k,expected):
+        actual=p.locator('#'+k).inner_text()
+        assert expected in actual,(expected,actual)
+    k=p.keyboard
+    k.press('r')
+    check('step','1 ИЗ 2')
+    k.down('e')
+    k.down('r')
+    k.up('r')
+    k.up('e')
+    check('step','1 ИЗ 2')
+    k.down('e')
+    p.evaluate("window.dispatchEvent(new Event('blur'))")
+    k.up('e')
+    check('step','1 ИЗ 2')
+    k.down('e')
+    check('pc','E')
+    check('step','1 ИЗ 2')
+    k.up('e')
+    check('step','2 ИЗ 2')
+    k.press('e')
+    check('step','2 ИЗ 2')
+    k.down('r')
+    k.down('e')
+    k.up('r')
+    k.up('e')
+    check('step','2 ИЗ 2')
+    k.down('r')
+    check('pc','R')
+    check('step','2 ИЗ 2')
+    k.up('r')
+    check('status','пройдена')
+    p.click('#again')
+    check('step','1 ИЗ 2')
+    print('OK wrong, overlapping and interrupted input, release, success, restart')
+    browser.close()

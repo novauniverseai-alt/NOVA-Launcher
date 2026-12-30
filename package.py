@@ -35,6 +35,8 @@ with ZipFile(sys.argv[2],'w',ZIP_DEFLATED,compresslevel=1) as z:
         z.write(root/'bridge'/'NOVA+Bridge.cmd','NOVA7/NOVA+Bridge.cmd')
         for name,file in bridge_files.items():
             z.write(file,'NOVA7/Bridge/'+name)
+    for p in (root/'visuals').glob('*.webp'):
+        z.write(p,'NOVA7/visuals/'+p.name)
     for p in root.iterdir():
         if p.is_file() and p.suffix in {'.py','.js','.html','.css','.txt','.cmd'} or p.name=='COPYING':
             z.write(p,'NOVA7/'+p.name)

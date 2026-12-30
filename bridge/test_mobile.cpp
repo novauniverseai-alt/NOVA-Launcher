@@ -2,11 +2,68 @@
 #define NOVA_LOOPBACK_TEST
 #include "engine.hpp"
 #include <cassert>
-int main(){
+// Replay actual WebView touch snapshots forwarded by the Java transport.
+static int remapTest(){
+    const unsigned buttons[]={bit(A),0,bit(X),0,bit(X)};
+    const int windowsKeys[]={'E',0,'R',0,'R'};
+    size_t step=0;
+    const auto start=GetTickCount64();
+    while(GetTickCount64()-start<16000){
+        const auto now=GetTickCount64();
+        mobile.poll(now);
+        auto held=heldKeys(mobile.input,Config{},Keyboard);
+        if(!mobile.live){
+            if(step==5 && held.empty() && !mobile.input.buttons){
+                puts("OK disconnect during X released R");return 0;
+            }
+            if(step)break;
+        }else if(step<5 && mobile.input.buttons==buttons[step]){
+            assert(mobile.mode==Keyboard);
+            auto key=windowsKeys[step];
+            assert(held==(key?std::set<int>{key}:std::set<int>{}));
+            printf("OK step %u, Windows keyboard %c\n",unsigned(step+1),key?key:'-');
+            step++;
+        }else if(mobile.input.buttons!=(step?buttons[step-1]:0))break;
+        Sleep(4);
+    }
+    printf("FAIL after step %u\n",unsigned(step));return 1;
+}
+
+// Drop the live session while X stays down, then wait for a new press of B.
+static int edgeTest(){
+    Tick start=GetTickCount64();
+    int taps=0;
+    bool dropped=false,returned=false,repeated=false,newPress=false,wasA=false;
+    while(GetTickCount64()-start<16000){
+        mobile.poll(GetTickCount64());
+        if(mobile.live){
+            bool a=mobile.input.has(A);
+            if(a&&!wasA)++taps;
+            wasA=a;
+            if(!dropped&&mobile.input.has(X)){
+                dropped=true;
+                mobile.clear();
+            }else if(dropped){
+                returned=true;
+                repeated|=mobile.input.has(X);
+                if(mobile.input.has(B))newPress=true;
+                if(newPress&&!mobile.input.buttons)break;
+            }
+        }
+        Sleep(2);
+    }
+    printf("2ms taps %d/20, reconnect %d, stale X %d, new B %d, released %d\n",
+           taps,returned,repeated,newPress,!mobile.input.buttons);
+    return taps==20&&returned&&!repeated&&newPress&&!mobile.input.buttons?0:1;
+}
+
+int main(int argc,char** argv){
     mobile.adapters.push_back({L"127.0.0.1",L"Test",0xffffffffu});
     if(!mobile.start()){puts("Failed to bind or initialise CNG");return 2;}
     auto f=fopen("test.code","wb");
     assert(f);fwrite(mobile.secret,1,20,f);fclose(f);
+    if(argc==2 && !strcmp(argv[1],"--remap"))return remapTest();
+    if(argc==2 && !strcmp(argv[1],"--edge"))return edgeTest();
     Tick begin=GetTickCount64(),first=0;
     bool active=false,neutral=false;
     while(GetTickCount64()-begin<16000){

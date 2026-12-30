@@ -155,6 +155,7 @@ function emit(){
 }
 function releaseAll(){
  points.clear();angle=0
+ if(device&&device.clear)device.clear(cfg.mode===4?1:cfg.mode)
  buttons.forEach(b=>{b.classList.remove('active','pushed');if(b.firstChild&&b.firstChild.style)b.firstChild.style.transform=''})
  emit()
 }

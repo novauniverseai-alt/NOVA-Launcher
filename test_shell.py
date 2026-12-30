@@ -29,21 +29,20 @@ def smoke():
             installed='1.16.115',older=True,version='1.16.116',cached=True,stored=True,
             direct=True,message='Тест',size=1,progress=0)
         api.state["prefs"].update(boot=False,sound=False)
-        html = (nova.ROOT/'index.html').read_text('utf8')
-        for name in ['style.css','scene.js','app.js','arcade.js']:
-            html = html.replace('/*'+name+'*/',(nova.ROOT/name).read_text('utf8'))
+        html = nova.shell_html()
         win = Desktop(api,html)
         nova.window = win
         win.pick = lambda kind: str(exe)
         opened=[]
         win.open_web=opened.append
         cmds = [
-            ("document.querySelector('h1').textContent==='Добро пожаловать'", "inputAction('down')"),
-            ("!!document.querySelector('#shortcuts .pointed')","inputAction('up');inputAction('ok');document.getElementById('exe').nextElementSibling.click()"),
+            ("document.querySelector('h1').textContent==='Добро пожаловать'&&document.querySelectorAll('#shortcuts .suggestion').length===6&&$('#shortcuts img').naturalWidth>0", "inputAction('up')"),
+            ("document.activeElement===$('#all')", "inputAction('down');inputAction('down')"),
+            ("!!document.querySelector('#shortcuts .pointed')&&$('h1').textContent==='Искра 3'&&$('#wall').offsetWidth===innerWidth&&$('#wall').classList.contains('illustrated')","inputAction('up');inputAction('ok');document.getElementById('exe').nextElementSibling.click()"),
             ("document.getElementById('name').value==='Пример'", "document.querySelector('#win-mode').cycle(-1);document.querySelector('#win-size').cycle(-1);dialog.querySelector('.primary').click()"),
             ("document.querySelector('h1').textContent==='Пример'&&items[0].mode==='inside'&&items[0].size==='custom'", "inputAction('favorite')"),
             ("!!document.querySelector('.tile i')", "settings();inputAction('next')"),
-            ("document.querySelector('.chosen').textContent==='Система'", "inputAction('next');inputAction('next')"),
+            ("document.querySelector('.chosen').textContent==='Система'&&dialog.querySelector('.primary').getBoundingClientRect().bottom<=innerHeight", "inputAction('next');inputAction('next')"),
             ("document.querySelector('.chosen').textContent==='Запуск'","dialog.querySelectorAll('.line button')[19].click();inputAction('next');dialog.querySelectorAll('.line button')[1].click();dialog.querySelector('.primary').click()"),
             ( "state.prefs.motion==='fast'&&!dialog.open", "quickSearch()"),
             ("!!document.querySelector('.result')","dialog.querySelector('.result').click();menu();inputAction('ok')"),

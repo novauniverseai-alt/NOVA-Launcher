@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>NOVA Pad · Проверка кнопок</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0e1c;color:#f3f4ff;font:16px/1.45 "Segoe UI",Arial,sans-serif}
+main{max-width:740px;margin:auto;padding:5vh 22px}
+header,footer,.bar,.signal{display:flex;align-items:center;justify-content:space-between}
+header{font-size:15px;letter-spacing:2px;font-weight:bold}
+header span{color:#c5b3ff}
+button{background:#20253a;border:0;color:#dadcf5;font:14px "Segoe UI",Arial;padding:10px 16px;border-radius:12px;cursor:pointer}
+button:hover,button:focus{background:#343955}
+h1{font-size:32px;line-height:1.2;margin:26px 0 10px}
+p{color:#bcc2dd;margin:0 0 22px}
+section{border-radius:24px;border:1px solid #353951;background:linear-gradient(110deg,#20243e,#15192c);padding:24px 30px}
+.bar i{width:49.5%;height:5px;border-radius:6px;background:#3c425c}
+.bar .current{background:#b79aff}.bar .pass{background:#79eac6}
+h2{font-size:21px;margin:20px 0 6px}
+#step{color:#c0abff;font-size:14px;font-weight:600;letter-spacing:1px}
+.signal{justify-content:center;padding:16px 0 26px}
+.signal div{text-align:center;width:140px;color:#b8bdd8;font-size:14px}
+b{display:flex;align-items:center;justify-content:center;margin:0 auto 9px;width:78px;height:78px;border:2px solid #80e9c3;border-radius:50%;font:bold 38px Arial;color:#80e9c3;background:#171d30}
+b#pc{border-radius:19px;border-color:#ae9ae8;color:#dbcaff;box-shadow:0 5px #0b0f20}
+b#pc.lit{background:#bca9ff;color:#16172a;transform:translateY(4px);box-shadow:none}
+#phone.x{color:#cfb1ff;border-color:#cfb1ff}
+svg{width:72px;color:#717d9f;margin-top:-28px}
+#status{text-align:center;min-height:2em;color:#d0c2ff;font-weight:600}
+footer{margin-top:16px;font-size:14px;color:#9da7c7}
+small{font-size:13px;display:block;color:#9da7c7;margin-top:14px}
+@media(max-height:620px),(max-width:500px){main{padding:12px 16px}h1{margin:12px 0 6px;font-size:24px}h2{font-size:18px;margin-top:12px}section{padding:16px}p{margin-bottom:12px}b{width:56px;height:56px;font-size:28px}.signal{padding:4px 0 12px}footer{margin-top:8px}}
+</style>
+<main>
+<header><div><span>✦</span> NOVA PAD</div><button id="again">Начать заново</button></header>
+<h1>Проверка переназначения</h1>
+<p>Подключи телефон к Bridge. Выбери на телефоне режим «Клавиатура», сверни Bridge и оставь эту страницу активной на ПК.</p>
+<section>
+<div class="bar"><i id="one"></i><i id="two"></i></div>
+<h2 id="title"></h2>
+<p id="task"></p>
+<div class="signal">
+<div><b id="phone">A</b>На телефоне</div>
+<svg viewBox="0 0 80 36" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 18h68M60 5l13 13-13 13"/></svg>
+<div><b id="pc">–</b>Сигнал на ПК</div>
+</div>
+<div role="status" id="status"></div>
+</section>
+<footer><span id="step"></span><span id="log"></span></footer>
+<small>Для стандартных назначений Bridge. Страница видит нажатия E и R, включая ввод с обычной клавиатуры. Для проверки используй только телефон.</small>
+</main>
+<script>
+(function(){
+var step=0,held='',overlap=false,expected=['E','R'],timer;
+function el(id){return document.getElementById(id)}
+function label(id,s){el(id).textContent=s}
+function draw(){
+ el('one').className=step?'pass':'current';
+ el('two').className=step===2?'pass':step?'current':'';
+ label('step',step===2?'ГОТОВО':'ШАГ '+(step+1)+' ИЗ 2');
+ label('log',['','A → E  ✓','A → E  ✓     X → R  ✓'][step]);
+ label('title',['Проверь кнопку A','Замени A на X','Оба сигнала получены'][step]);
+ label('task',['Нажми и отпусти правую кнопку A на телефоне. На ПК должна прийти E.',
+ 'Нажми карандаш → A → X. Нажми «Готово» дважды. Нажми и отпусти ту же правую кнопку, теперь с буквой X.',
+ 'ПК получил E, затем R. Обе клавиши отпущены. Можешь вернуть исходное действие A через карандаш.'][step]);
+ label('phone',step?'X':'A');el('phone').className=step?'x':'';
+ label('pc',step===2?'R':'–');
+ label('status',step===2?'✓ Проверка пройдена':'Жду клавишу '+expected[step]);
+ el('status').style.color=step===2?'#80e9c3':'';
+}
+function release(){clearTimeout(timer);held='';overlap=false;el('pc').className=''}
+function key(e){return e.code==='KeyE'||e.keyCode===69?'E':e.code==='KeyR'||e.keyCode===82?'R':''}
+window.onkeydown=function(e){
+ var k=key(e);
+ if(!k||e.ctrlKey||e.altKey||e.metaKey||step===2||e.repeat)return;
+ if(held){
+  if(held.indexOf(k)<0){
+   clearTimeout(timer);overlap=true;held+=k;label('pc','E+R');
+   label('status','Пришли две клавиши. Отпусти обе и повтори шаг.');
+  }
+  return;
+ }
+ held=k;label('pc',k);el('pc').className='lit';
+ label('status',k===expected[step]?'Сигнал есть. Отпусти кнопку.':'Пришла '+k+'. Проверь назначение и повтори.');
+ timer=setTimeout(function(){label('status','Клавиша удерживается. Отпусти кнопку на телефоне.')},2500)
+};
+window.onkeyup=function(e){
+ var k=key(e);
+ if(!k||held.indexOf(k)<0)return;
+ if(overlap){
+  held=held.replace(k,'');
+  if(held)label('pc',held);
+  else{release();draw()}
+  return;
+ }
+ var correct=held===expected[step];release();
+ if(correct){step++;draw()}
+};
+window.onblur=function(){if(held){release();draw();label('status','Окно потеряло фокус. Повтори этот шаг.')}};
+el('again').onclick=function(){release();step=0;draw()};
+draw();
+})();
+</script>
+</html>

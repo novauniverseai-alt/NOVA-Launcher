@@ -1,7 +1,7 @@
 *{box-sizing:border-box}
 :root{--accent:#aa93ff;--speed:260ms;--ease:cubic-bezier(.2,.75,.2,1);color-scheme:dark}
 body{margin:0;background:#0b0d24;color:#fafaff;font:clamp(14px,1.32vw,30px) 'Segoe UI',Arial,sans-serif;overflow:hidden;user-select:none}
-canvas,.shade{width:100%;height:100%;position:fixed;inset:0;z-index:-1;image-rendering:pixelated}
+canvas,.shade{width:100%;height:100%;position:fixed;top:0;right:0;bottom:0;left:0;z-index:-1;image-rendering:pixelated}
 .shade{background:linear-gradient(90deg,#090c23da,transparent 70%),linear-gradient(#090b24aa,transparent 24%,transparent 48%,#090b21cf 78%,#080a1c 99%)}
 header,nav,aside,strong,footer,section,.line,button{display:flex;align-items:center}
 header,footer{position:absolute;left:5%;right:5%;justify-content:space-between;height:13vh}
@@ -69,7 +69,7 @@ nav{font-size:.9em}
 #tools button{border-radius:2em;margin-right:.65em;max-width:24vw;white-space:nowrap;overflow:hidden;display:block;text-overflow:ellipsis}
 #tools button:not(.primary){background:#11132882;border:1px solid #ffffff30}
 #tools button:hover{border-color:var(--accent)}
-#wall,#dust{position:fixed;inset:0;z-index:-1;pointer-events:none;background:center/cover;transition:opacity var(--speed)}
+#wall,#dust{position:fixed;top:0;right:0;bottom:0;left:0;z-index:-1;pointer-events:none;background:center/cover;transition:opacity var(--speed)}
 canvas{z-index:-3}
 #wall{z-index:-2}
 #dust i{width:3px;height:3px;border-radius:50%;background:white;box-shadow:0 0 .5em white;position:absolute}
@@ -98,7 +98,7 @@ section.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-aut
 .grid .tile img{object-fit:contain}
 .grid .tile b{font-size:2em}
 .grid .add b{margin:0}
-#splash{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 55%,#302457,#09091b 70%);display:flex;align-items:center;justify-content:center;flex-direction:column;z-index:5}
+#splash{position:fixed;top:0;right:0;bottom:0;left:0;background:radial-gradient(ellipse at 50% 55%,#302457,#09091b 70%);display:flex;align-items:center;justify-content:center;flex-direction:column;z-index:5}
 #splash b{font-size:6em;letter-spacing:.13em;animation:enter .65s var(--ease)}
 #splash span{letter-spacing:.22em;color:var(--accent)}
 .eco *,.playing *{transition:none!important;animation:none!important}
@@ -299,7 +299,7 @@ dialog [hidden]{display:none!important}
 body.animated:not(.eco):not(.playing) .tile.active img,body:not(.eco) .animatedShop .product.picked img{animation:driftCover 6s ease-in-out infinite alternate}
 @keyframes driftCover{to{transform:scale(1.07)}}
 @media(prefers-reduced-motion:reduce){.tile.active img,.product.picked img{animation:none!important}}
-#movie{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+#movie{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:cover;z-index:-2}
 .padMap{width:min(94%,410px);position:relative;margin:1em auto;height:156px;background:linear-gradient(135deg,#363961,#19192e);border-radius:55px;border:2px solid #ffffff28}
 .padMap i{position:absolute;display:flex;align-items:center;justify-content:center;font:600 12px Arial;background:#0d112c;border-radius:18px;width:30px;height:30px;transform:translate(-50%,-50%);box-shadow:0 2px 2px #090d20}
 .padMap i.lit{color:#101330;background:#86ffcf;box-shadow:0 0 18px #70eddd}

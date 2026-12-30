@@ -1,4 +1,4 @@
-(()=>{
+function drawRetro(){
  const c=document.querySelector('canvas'),ctx=c.getContext('2d')
  let seed=41
  const rnd=()=> (seed=seed*16807%2147483647)/2147483647
@@ -104,4 +104,4 @@
  for(let i=0;i<8;i++)rect(516-i,166+i,8+2*i,1,'#261736')
  rect(514,176,3,5,'#ffc680');rect(520,176,3,5,'#ffd68c')
  for(let i=0;i<32;i++)rect(498+rnd()*96,181+rnd()*34,1,1,'#ffb67e')
-})()
+}

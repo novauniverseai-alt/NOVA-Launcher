@@ -159,7 +159,7 @@ class Desktop(QWebEngineView):
         self.form_poll=QTimer(self)
         self.form_poll.setInterval(350)
         self.form_poll.timeout.connect(self.check_website)
-        self.setWindowTitle('NOVA 0.20')
+        self.setWindowTitle('NOVA 0.21')
         if sys.platform=='win32':
             c.windll.user32.SetPropW(w.HWND(int(self.winId())),'NovaBridgeHost',w.HANDLE(1))
         area=Application.primaryScreen().availableGeometry()

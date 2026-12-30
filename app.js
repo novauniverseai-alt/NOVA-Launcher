@@ -4,7 +4,8 @@ let connectedPads=[]
 const padHealth={waiting:'Нажмите кнопку или отклоните стик',live:'Ввод подтверждён',disabled:'Включите геймпад в F1',unmapped:'Назначьте кнопки',paused:'Пауза в Bridge',inactive:'Ввод направлен в другое окно',error:'Ошибка чтения',offline:'Геймпад не подключён'}
 function controller(name,pads=[],failed=false){
  connectedPads=pads
- for(const key of document.querySelectorAll('footer kbd'))key.textContent=padHint(key.dataset.action,key.dataset.base)
+ document.body.classList.toggle('padHints',pads.some(p=>p.slot===0))
+ for(const key of document.querySelectorAll('footer kbd'))key.textContent=footerHint(key.dataset.action,key.dataset.base)
  if(padName&&padName!==name)error('Изменилось подключение геймпада')
  padName=name
  const health=pads.some(p=>p.health==='live')?'live':failed?'error':pads[0]?.health||'offline'
@@ -66,6 +67,10 @@ function line(...children){
 function show(title){
  closeDialog();dialog.className='';dialog.innerHTML='<h2></h2>';dialog.firstChild.textContent=title;dialog.showModal();dialog.scrollTop=0
 }
+if(artPack.horizon){
+ document.documentElement.style.setProperty('--horizon','url("'+artPack.horizon+'")')
+ document.body.classList.add('vista')
+}
 function render(key){
  const p=state.prefs
  Arcade.enrich(state)
@@ -87,9 +92,12 @@ function render(key){
   const same=old&&old._game?.name===g?.name&&old._game?.image===g?.image&&old._game?.kind===g?.kind&&old._game?.fav===g?.fav
   const tile=same?old:button('',null,'tile'+(g?'':' add'))
   tile.dataset.key=tileKey;tile._game=g
+  tile.setAttribute('aria-label',g?.name||'Добавить игру')
   tile.onclick=()=>{if(index===i)activate();else select(i)}
   tile.oncontextmenu=e=>{e.preventDefault();select(i);edit(g)}
   tile.classList.remove('active','missing')
+  tile.classList.toggle('poster',!!(g?.builtin&&g.image===artPack[g.id]&&(!g.shape||g.shape==='original')&&(!g.zoom||g.zoom===100)))
+  tile.classList.toggle('masked',!!(g?.image&&((g.shape&&g.shape!=='original')||(g.zoom&&g.zoom!==100))))
   if(same){
    if(g?.missing)tile.classList.add('missing')
    const pic=tile.querySelector('img')
@@ -104,7 +112,7 @@ function render(key){
   if(!g)tile.innerHTML='<b>＋</b>Добавить игру'
   else{
    const cover=document.createElement(g.image?'img':'b')
-   if(g.image){if(g.shape&&g.shape!=='original'||g.zoom&&g.zoom!==100)tile.classList.add('masked');coverStyle(cover,g);cover.decoding='async';cover.loading=i<9?'eager':'lazy';if(!state.current||!document.hidden)cover.src=g.image}
+   if(g.image){coverStyle(cover,g);cover.decoding='async';cover.loading=i<9?'eager':'lazy';if(!state.current||!document.hidden)cover.src=g.image}
    else if(g.kind==='web')cover.append(icon('globe'))
    else cover.textContent=Array.from(g.name)[0].toUpperCase()
    const caption=document.createElement('span')
@@ -136,24 +144,28 @@ function select(i,instant=false){
   const row=Math.floor(index/6),height=rail.clientHeight/2
   y=Math.min(row*height,Math.max(rail.scrollTop,(row-1)*height))
  }else{
-  const left=tile.offsetLeft,width=tile.offsetWidth,gutter=innerWidth*.06
+  const left=tile.offsetLeft,width=tile.offsetWidth,gutter=rail.firstElementChild.offsetLeft
   x=Math.min(left-gutter,Math.max(rail.scrollLeft,left+width+gutter-rail.clientWidth))
  }
  scrollRail(Math.max(0,x),y,moving)
  rail.querySelector('.active')?.classList.remove('active')
  tile.classList.add('active')
- const g=items[index],empty=!items.length
- $('small').textContent=g?(g.fav?'★  ':'')+(index+1)+' / '+items.length:empty?'NOVA  /  '+(favorites?'Избранное':'Библиотека'):'Новая игра'
- $('h1').textContent=g?.name||(empty?(favorites?'Здесь пока пусто':'Добро пожаловать'):'Добавить игру')
+ const g=items[index]
+ $('h1').textContent=g?.name||''
  $('p').textContent=g?(state.current===g.id?'Игра запущена':g.last?'Готова к запуску':'Ещё не запускалась'):
- empty&&favorites?'Отметьте игру звёздочкой в библиотеке.':'Выберите файл .exe, укажите название и обложку.'
+ ''
  detail(g)
  hero(g)
+ const heading=$('#info h1')
+ heading.classList.toggle('long',!!g&&g.name.length>18)
+ if(moving&&state.prefs.animated){
+  heading.animate([{opacity:.55,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:155,easing:'ease-out'})
+ }
  updateWebButton()
 
  const f=$('footer');f.textContent=''
  function hint(k,name,action){
-  const b=button(name,()=>inputAction(action)),key=document.createElement('kbd');key.dataset.base=k;key.dataset.action=action;key.textContent=padHint(action,k);b.prepend(key);f.append(b)
+  const b=button(name,()=>inputAction(action)),key=document.createElement('kbd');key.dataset.base=k;key.dataset.action=action;key.textContent=footerHint(action,k);b.prepend(key);f.append(b)
  }
  hint('−','Меню','menu');hint('+','Настройки','settings')
  if(g){hint('Y',g.fav?'Убрать звезду':'В избранное','favorite');hint('X','Изменить','edit')}
@@ -311,9 +323,13 @@ function settings(){
   function cycle(dir){
    let value=list[(list.indexOf(String(draft[key]))+dir+list.length)%list.length]
    draft[key]=typeof draft[key]==='boolean'?value==='true':typeof draft[key]==='number'?+value:value
-   b.textContent=values[value]+'  ›'
+   b.textContent=values[value]
+   if(key==='color')b.style.setProperty('--swatch',value)
   }
-  cycle(0);b.cycle=cycle;line(label,b)
+  cycle(0);b.cycle=cycle
+  const name=document.createElement('span');name.textContent=label
+  const row=line(name,b);row.dataset.pref=key
+  b.setAttribute('aria-label',label)
  }
  const yn={true:'Вкл.',false:'Выкл.'}
  option('Полный экран','full',yn)
@@ -348,14 +364,20 @@ function settings(){
  function resetText(){reset.textContent=draft.applyWindowToAll?'✓ При сохранении применить режим и размер ко всем EXE':'Свой режим или размер у '+overrides.length+' игр · Применить общий ко всем'}
  resetText();reset.className='wide';dialog.append(reset)
  dialog.append(launchNote)
+ const content=document.createElement('div');content.className='prefBody'
+ content.append(...rows,reset,launchNote);dialog.append(content)
+ const note=document.createElement('label')
+ note.textContent=(padName||'Геймпад не подключён')+' · Для возврата удерживайте Select и Start (− и +) одну секунду.'
+ content.append(note)
  function group(k){
+  content.scrollTop=0
+  note.hidden=k!==2
   launchNote.hidden=k!==3;reset.hidden=k!==3||!overrides.length
   rows.forEach((row,i)=>row.hidden=!groups[k][1].includes(i))
   ;[...tabs.children].forEach((t,i)=>t.classList.toggle('chosen',i===k))
  }
- groups.forEach(([title],i)=>tabs.append(button(title,()=>group(i))))
+ groups.forEach(([title],i)=>tabs.append(actionButton(title,()=>group(i),['screen','settings','pad','play'][i])))
  group(0)
- let note=document.createElement('label');note.textContent=(padName||'Геймпад не подключён')+' · Для возврата удерживайте Select и Start (− и +) одну секунду.';dialog.append(note)
  const actions=line(button('Отмена',closeDialog),button('Сохранить',()=>update('prefs',draft),'primary'))
  actions.classList.add('fixedActions')
  dialog.oncancel=e=>{e.preventDefault();actions.lastChild.click()}
@@ -387,7 +409,10 @@ function inputAction(a){
    dest.click();dest.focus();return
   }
   if(tabs&&tabs.contains(active)&&a==='down'){
-   dialog.querySelector('.line:not([hidden]) button').focus();return
+   dialog.querySelector('.prefBody .line:not([hidden]) button').focus();return
+  }
+  if(tabs&&a==='up'&&active===dialog.querySelector('.prefBody .line:not([hidden]) button')){
+   tabs.querySelector('.chosen').focus();return
   }
   if(a==='ok'&&active===dialog)return dialog.querySelector('input,button')?.focus()
   if(a==='ok')return active.tagName==='INPUT'?keyboard(active):active.click()
@@ -405,14 +430,35 @@ function inputAction(a){
   let els=[...dialog.querySelectorAll('input,button,summary')].filter(el=>el.offsetWidth)
   els[(els.indexOf(active)+delta+els.length)%els.length].focus();return
  }
+ const currentFocus=document.activeElement
+ const header=$('header')
+ if(header.contains(currentFocus)&&['ok','back','up','down','left','right'].includes(a)){
+  if(a==='ok'){currentFocus.blur();return currentFocus.click()}
+  if(['up','down','back'].includes(a)){currentFocus.blur();return}
+  const nav=[...header.querySelectorAll('button')].filter(b=>b.offsetWidth)
+  nav[(nav.indexOf(currentFocus)+(a==='left'?-1:1)+nav.length)%nav.length].focus()
+  return
+ }
+ if(a==='up'&&items.length&&(state.prefs.layout!=='grid'||index<6)){
+  $('nav .on').focus();return
+ }
+ if(a==='back'&&!items.length&&$('#shortcuts .pointed'))a='up'
  if(!items.length&&['left','right','up','down','ok'].includes(a)&&!state.current){
   const options=[...document.querySelectorAll('#hero button,#shortcuts button')],pos=options.findIndex(b=>b.classList.contains('pointed'))
   if(a==='ok')return options[Math.max(pos,0)]?.click()
-  const next=a==='down'?Math.min(options.length-1,pos+2):a==='up'?Math.max(0,pos-2):(pos+(a==='left'?-1:1)+options.length)%options.length
+  const cols=$('#hero').children.length
+  if(a==='up'&&pos<cols){$('nav .on').focus();return}
+  const next=a==='down'?Math.min(options.length-1,pos<cols?cols+pos:pos):a==='up'?Math.min(cols-1,pos-cols):(pos+(a==='left'?-1:1)+options.length)%options.length
   options.forEach((b,i)=>b.classList.toggle('pointed',i===next))
+  const candidate=options[next]._preview
+  const title=$('h1')
+  title.textContent=candidate?.name||title.dataset.initial
+  $('#info p').textContent=candidate?Arcade.description(candidate.id):$('#info p').dataset.initial
+  $('#info small').textContent=candidate?candidate.genre+'   /   Бесплатно':$('#info small').dataset.initial
+  showWall(candidate)
   if(document.activeElement.tagName==='BUTTON')document.activeElement.blur()
   const hint=$('footer button:last-child')
-  hint.lastChild.textContent=next?'Выбрать':noMatch()?'Все игры':'Добавить'
+  hint.lastChild.textContent=candidate?'В магазин':next?'Выбрать':noMatch()?'Все игры':'Добавить'
   return
  }
  const g=items[index]
@@ -696,9 +742,13 @@ function padLabels(p){
  const triggers=type==='switch'?['ZL','ZR']:type==='xbox'?['LT','RT']:['L2','R2']
  return [...layouts[type],'↑','↓','←','→','Снимок','P1','P2','P3','P4','Панель',...triggers]
 }
+function footerHint(action,fallback){
+ const keys={menu:'F4',settings:'F1',favorite:'F3',edit:'F2',back:'Esc',ok:'Enter'}
+ return connectedPads.some(p=>p.slot===0)?padHint(action,fallback):keys[action]||fallback
+}
 function padHint(action,fallback){
  const p=connectedPads.find(p=>p.slot===0)
- if(!p)return fallback
+ if(!p?.mapping)return fallback
  const k=p.mapping.indexOf(action)
  return k>=0?padLabels(p)[k]:'—'
 }
@@ -974,7 +1024,9 @@ function splash(){
 setInterval(()=>{
  if(!browsing&&!Arcade.active()&&state?.prefs.idle&&!document.hidden&&!dialog.open&&!state.current&&Date.now()-activity>state.prefs.idle*60000)splash()
 },5000)
+let retroReady=false
 function appearance(p){
+ if(!retroReady&&(!artPack.horizon||p.theme==='retro')){drawRetro();retroReady=true}
  document.body.style.fontSize='clamp('+14*p.uiSize/100+'px,'+1.32*p.uiSize/100+'vw,32px)'
  document.body.classList.toggle('animated',p.animated)
  const brand=$('#brand')
@@ -1021,16 +1073,26 @@ function appearance(p){
  }
 }
 let wallTimer
-function detail(g){
- const wall=$('#wall')
- const src=!state.current&&(g?.wall||(!$('#movie').hidden?'':state.background||(state.prefs.quality==='high'&&g?.image)))
+function showWall(g){
+ const wall=$('#wall'),custom=g?.wall||state.background
+ const illustration=g?.builtin&&g.id!=='colony'&&artPack[g.id]
+ const fallback=!g?.builtin&&state.prefs.quality==='high'&&g?.image
+ const src=!state.current&&(g?.wall||(!$('#movie').hidden?'':state.background||
+  (state.prefs.quality!=='eco'&&(illustration||fallback))))
  clearTimeout(wallTimer)
- if(wall._last!==src)wallTimer=setTimeout(()=>{
- wall._last=src
- wall.style.backgroundImage=src?'url("'+src+'")':'none'
- wall.style.opacity=src?(g?.wall||state.background?'.87':'.38'):'0'
- wall.style.filter=g?.wall||state.background?'none':'blur(10px)'
- },src?75:0)
+ if(wall._last===src)return
+ function paint(){
+  wall._last=src
+  wall.classList.toggle('illustrated',!!src&&!custom)
+  wall.classList.toggle('soft',!!src&&!custom&&!illustration)
+  wall.style.backgroundImage=src?'url("'+src+'")':'none'
+  wall.style.opacity=src?(!custom&&!illustration?'.46':'1'):'0'
+ }
+ if(!src||state.prefs.quality==='eco'||state.prefs.motion==='off')paint()
+ else wallTimer=setTimeout(paint,70)
+}
+function detail(g){
+ showWall(g)
  if(g){
   if(g.missing)$('p').textContent='Файл не найден · Измените путь через F2'
   else if(g.review)$('p').textContent='Проверьте команду запуска через F2'
@@ -1052,6 +1114,12 @@ document.addEventListener('visibilitychange',()=>{
  }
 })
 
+let resizeFrame
+window.addEventListener('resize',()=>{
+ if(!items.length||!state||Arcade.active()||dialog.open)return
+ cancelAnimationFrame(resizeFrame)
+ resizeFrame=requestAnimationFrame(()=>{if(!dialog.open&&!Arcade.active()&&items.length)select(index,true)})
+})
 let scrollFrame
 function scrollRail(x,y,moving){
  cancelAnimationFrame(scrollFrame)
@@ -1096,6 +1164,7 @@ const symbols={
  row:'M2 5h8v14H2Zm12 0h8v14h-8Z',
  search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
  pencil:'M4 16 16 4l4 4-12 12H4ZM13 7l4 4',
+ more:'M5 12h.01M12 12h.01M19 12h.01',
  star:'M12 2l3 6.5 7 .9-5 5 1 7-6-3-6 3 1-7-5-5 7-.9Z',
  arrow:'M4 12h16m-6-6 6 6-6 6'
 }
@@ -1119,20 +1188,24 @@ function hero(g){
  const title=$('h1')
  title.title=g?.name||''
  const shelf=$('#shelf span')
+ document.body.classList.toggle('discover',empty&&!filtered)
+ document.body.classList.toggle('filtered',filtered)
  shelf.textContent=empty?'Быстрый доступ':(favorites?'Избранное':'Мои игры')+'  ·  '+items.length
  if(!g){
-  $('small').textContent=filtered?'Библиотека':empty?'Первый запуск':'Библиотека'
+  $('small').textContent=filtered?'Библиотека':empty?'':'Библиотека'
   title.textContent=filtered?(favorites?'Нет избранных игр':'Игры не найдены'):empty?'Добро пожаловать':'Новая игра'
   $('p').textContent=filtered?(favorites?'Нажмите Y на карточке игры, чтобы добавить её сюда.':'Сбросьте фильтр или попробуйте другой запрос.'):empty?'Добавьте игру с компьютера или по ссылке.':'Выберите файл EXE или укажите адрес сайта.'
  }else{
-  $('small').textContent=[g.platform||'ПК',g.category,g.fav?'★ Избранное':''].filter(Boolean).join('   /   ')
+  const meta=$('#info small')
+  meta.textContent=''
+  meta.append(icon(g.kind==='web'?'globe':g.builtin?'pad':'screen'),[g.platform||(g.kind==='web'?'Веб':'ПК'),g.category,g.fav?'★ Избранное':''].filter(Boolean).join('   ·   '))
   if(g.kind==='web')$('p').textContent=g.review?'Проверьте ссылку через F2':g.domain+'   ·   '+(g.description||'Откроется внутри NOVA')
-  else if(g.builtin)$('p').textContent=(g.description||(g.id==='universe'?'Открыть веб-приложение':g.id==='chip8'?'Открыть программу .ch8':'Рекорд · '+g.best))
+  else if(g.builtin)$('#info p').textContent=g.description||Arcade.description(g.id)
   else if(!g.missing&&!g.review&&g.last&&!g.description)$('p').textContent='Последний запуск '+new Date(g.last*1000).toLocaleDateString('ru')
  }
  if(g&&!g.builtin&&g.kind!=='web'&&!state.current&&!g.review&&!g.missing){
   const mode=g.mode&&g.mode!=='inherit'?g.mode:state.prefs.mode
-  $('small').textContent+='   /   '+modeNames[mode]
+  $('#info small').append('   ·   '+modeNames[mode])
  }
  const play=state.current?'К игре':filtered?'Все игры':g?(g.review||g.missing?'Изменить':g.kind==='web'?'Открыть сайт':['universe','chip8'].includes(g.id)?'Открыть':'Играть'):'Добавить игру'
  const primary=actionButton(play,activate,state.current?'play':filtered?'row':g?(g.review||g.missing?'pencil':g.kind==='web'?'globe':'play'):'add','primary')
@@ -1143,16 +1216,43 @@ function hero(g){
   fav.title=g.fav?'Убрать из избранного':'В избранное';fav.setAttribute('aria-label',fav.title)
   const pencil=actionButton('',()=>edit(g),'pencil')
   pencil.title='Изменить игру';pencil.setAttribute('aria-label',pencil.title)
-  const del=button('×',()=>removeGame(g),'remove15');del.title='Удалить из библиотеки';del.setAttribute('aria-label',del.title)
-  actions.append(fav,pencil,del)
+  const more=actionButton('',()=>gameActions(g),'more','moreActions')
+  more.title='Действия с игрой';more.setAttribute('aria-label',more.title)
+  actions.append(fav,pencil,more)
  }else actions.append(actionButton(filtered?'Поиск':'Поиск в папке',filtered?quickSearch:scan,filtered?'search':'folder'))
  if(empty){
-  const choices=[['Магазин',()=>Arcade.shop(),'bag'],['Эмуляторы',emulators,'pad'],['Геймпады',controls,'controls'],['Статистика',stats,'chart']]
-  for(const [name,fn,id] of choices){
-   const b=actionButton(name,fn,id)
-   b.append(icon('arrow'));shortcuts.append(b)
+  if(!filtered){
+   $('#tools').textContent=''
+   $('#tools').append(actionButton('Весь магазин',()=>Arcade.shop(),'arrow'))
+   const site=actionButton('',()=>edit({kind:'web'}),'globe')
+   site.title='Добавить сайт';site.setAttribute('aria-label',site.title);actions.append(site)
+   shelf.textContent='Бесплатные игры'
+   for(const id of ['spark3','drift','blocks','night','coil','colony']){
+    const entry=state.catalog.find(g=>g.id===id&&g.price===0)
+    if(!entry)continue
+    const b=button('',()=>Arcade.shop(id),'suggestion')
+    b._preview={...entry,builtin:true}
+    const cover=new Image();cover.src=Arcade.art(id);cover.alt=''
+    const text=document.createElement('span');text.textContent=entry.name
+    b.append(cover,text)
+    shortcuts.append(b)
+   }
+  }else{
+   for(const [name,fn,id] of [['Магазин',()=>Arcade.shop(),'bag'],['Эмуляторы',emulators,'pad'],['Геймпады',controls,'controls'],['Статистика',stats,'chart']]){
+    const b=actionButton(name,fn,id)
+    b.append(icon('arrow'));shortcuts.append(b)
+   }
   }
+  for(const node of [title,$('#info p'),$('#info small')])node.dataset.initial=node.textContent
  }
+}
+function gameActions(g){
+ show(g.name)
+ choice('Изменить игру',()=>edit(g)).focus()
+ choice(g.fav?'Убрать из избранного':'Добавить в избранное',()=>update('fav',g.id))
+ if(!g.builtin&&g.kind!=='web')choice('Копии сохранений',()=>saves(g.id))
+ choice('Удалить из библиотеки',()=>removeGame(g),'danger')
+ choice('Назад',closeDialog)
 }
 function quickSearch(){
  show('Поиск игр')
@@ -1317,7 +1417,7 @@ async function saves(id){
  choice('Назад',()=>edit(g))
 }
 function health(){
- show('Обслуживание · 0.20'+(state.safe?' · Безопасный режим':''))
+ show('Обслуживание · 0.21'+(state.safe?' · Безопасный режим':''))
  dialog.className='maintenance'
  const report=note('Безопасный запуск — Safe.cmd. Перед откатом восстановите библиотеку старой версии по инструкции в README.txt.')
  report.style.whiteSpace='pre-wrap';report.style.overflowWrap='anywhere'
@@ -1367,14 +1467,14 @@ function coverStyle(img,g){
  const z=Number(g.zoom||100)*(compact ? .73 : 1)
  img.classList.toggle('compactIcon',compact)
  const shapes={star:'polygon(50% 0,62% 34%,99% 36%,70% 58%,80% 96%,50% 74%,20% 96%,30% 58%,1% 36%,38% 34%)',hex:'polygon(25% 3%,75% 3%,100% 50%,75% 97%,25% 97%,0 50%)',diamond:'polygon(50% 0,100% 50%,50% 100%,0 50%)'}
- img.style.objectFit=g.fit||'contain'
+ img.style.objectFit=g.builtin&&g.image===artPack[g.id]&&mask==='original'?'cover':g.fit||'contain'
  img.style.clipPath=shapes[mask]||'none'
  img.style.borderRadius=mask==='circle'?'50%':mask==='round'?(g.radius??22)+'%':'0'
  img.style.width=(mask==='original'?z:z*11/15)+'%'
  img.style.height=z+'%'
  img.style.left=(100-parseFloat(img.style.width))/2+'%'
  if(mask!=='original'){
-  img.style.setProperty('--icon-side',10.5*z/100+'vh')
+  img.style.setProperty('--scale',z/100)
   img.classList.add('shaped')
  }else img.classList.remove('shaped')
  img.style.top=((100-z)/2-(compact?6:0))+'%'

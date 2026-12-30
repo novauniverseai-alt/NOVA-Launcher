@@ -10,7 +10,7 @@ from pathlib import Path
 import vault
 
 REPO='novauniverseai-alt/NOVA-Launcher'
-VERSION=(0,20)
+VERSION=(0,21)
 LIMIT=200*1024**2
 
 

@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.Arrays;
+import java.util.ArrayDeque;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -15,7 +16,12 @@ public final class PadLink extends Thread {
     private final Listener listener;
     private volatile boolean stopped;
     private volatile DatagramSocket socket;
-    private volatile Input latest=new Input(0,0,0,0,0,0);
+    // Keep button edges between network ticks. Stick motion always uses the newest sample.
+    private final ArrayDeque<Input> edges=new ArrayDeque<>();
+    private Input latest=new Input(0,0,0,0,0,0);
+    private int sentButtons,blocked;
+    private boolean waitLeft,waitRight;
+    private long holdUntil;
     private Mac mac;
     private final SecureRandom random=new SecureRandom();
     private static final int PORT=38479;
@@ -34,8 +40,52 @@ public final class PadLink extends Thread {
         this.host=host;this.code=code;this.listener=listener;
         setDaemon(true);
     }
-    public void input(int buttons,int x,int y,int u,int v,int mode){
-        latest=new Input(buttons,x,y,u,v,mode);
+    private static boolean moved(int x,int y){
+        return Math.abs(x)>4096||Math.abs(y)>4096;
+    }
+    private synchronized void rearm(){
+        // Ignore controls held across a reconnect until the user releases them.
+        blocked|=latest.buttons;
+        waitLeft|=moved(latest.axes[0],latest.axes[1]);
+        waitRight|=moved(latest.axes[2],latest.axes[3]);
+        clear(latest.mode);
+    }
+    public synchronized void clear(int mode){
+        edges.clear();holdUntil=0;sentButtons=0;
+        latest=new Input(0,0,0,0,0,mode);
+    }
+    public synchronized void input(int buttons,int x,int y,int u,int v,int mode){
+        blocked&=buttons;
+        buttons&=~blocked;
+        waitLeft&=moved(x,y);
+        waitRight&=moved(u,v);
+        if(waitLeft)x=y=0;
+        if(waitRight)u=v=0;
+        if(latest.mode!=mode)clear(mode);
+        Input next=new Input(buttons,x,y,u,v,mode);
+        if(buttons!=latest.buttons){
+            if(edges.size()>=8)edges.clear();
+            edges.addLast(next);
+        }
+        latest=next;
+    }
+    private synchronized Input snapshot(long time,boolean ready){
+        if(!ready)return new Input(0,0,0,0,0,latest.mode);
+        if(time-latest.stamp>200)rearm();
+        // Do not replay a backlog after a stall or a mode change.
+        if(!edges.isEmpty()&&time-edges.peekFirst().stamp>80){
+            edges.clear();sentButtons=latest.buttons;holdUntil=0;
+        }
+        if(!edges.isEmpty() && (time>=holdUntil ||
+                (sentButtons & ~edges.peekFirst().buttons)==0)){
+            Input next=edges.removeFirst();
+            // Keep taps visible for three nominal ticks. Chords can add buttons immediately.
+            holdUntil=time+((next.buttons & ~sentButtons)!=0?24:0);
+            sentButtons=next.buttons;
+        }
+        if(sentButtons==latest.buttons)return latest;
+        short[] a=latest.axes;
+        return new Input(sentButtons,a[0],a[1],a[2],a[3],latest.mode);
     }
     public void shutdown(){
         stopped=true;
@@ -109,9 +159,7 @@ public final class PadLink extends Thread {
             long last=now(),display=0;
             while(!stopped&&now()-last<600){
                 long time=now();
-                Input state=latest;
-                // A stalled WebView must never keep a button held.
-                if(acked==0||time-state.stamp>200)state=new Input(0,0,0,0,0,state.mode);
+                Input state=snapshot(time,acked!=0);
                 ByteBuffer out=packet('I').put(nonce).putInt(++seq).putInt(state.buttons);
                 for(short axis:state.axes)out.putShort(axis);
                 sent[seq&255]=time;
@@ -124,6 +172,7 @@ public final class PadLink extends Thread {
                     if(!valid(reply,20,'A',nonce))continue;
                     int id=ByteBuffer.wrap(reply.getData()).getInt(16);
                     if(id<=acked||id>seq||seq-id>=256)continue;
+                    if(acked==0)rearm();
                     acked=id;last=now();tries=0;
                     if(last-display>450){
                         listener.status("Подключено",(int)(last-sent[id&255]));
