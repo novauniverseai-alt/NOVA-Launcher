@@ -58,10 +58,31 @@ static int edgeTest(){
 }
 
 int main(int argc,char** argv){
-    mobile.adapters.push_back({L"127.0.0.1",L"Test",0xffffffffu});
+    mobile.adapters.push_back({L"192.168.42.2",L"Remote NDIS",0xffffffffu});
+    mobile.adapters.push_back({L"127.0.0.1",L"Test Wi-Fi",0xffffffffu});
+    mobile.prefer();
+    assert(mobile.index==1);
     if(!mobile.start()){puts("Failed to bind or initialise CNG");return 2;}
+    assert(mobile.code().size()==5&&!mobile.approved);
     auto f=fopen("test.code","wb");
-    assert(f);fwrite(mobile.secret,1,20,f);fclose(f);
+    assert(f);fwrite(mobile.pin,1,5,f);fclose(f);
+    Tick timeout=GetTickCount64()+18000;
+    while(!mobile.approved&&GetTickCount64()<timeout){
+        mobile.poll(GetTickCount64());
+        assert(!mobile.live);
+        if(!mobile.check.empty()){
+            mobile.approve(L"wrong");
+            assert(!mobile.approved);
+            char text[14]{};
+            FILE* mark=fopen("test.mark","rb");
+            if(mark){
+                auto size=fread(text,1,13,mark);fclose(mark);
+                if(size==13)mobile.approve(Str(text,text+13));
+            }
+        }
+        Sleep(4);
+    }
+    assert(mobile.approved);
     if(argc==2 && !strcmp(argv[1],"--remap"))return remapTest();
     if(argc==2 && !strcmp(argv[1],"--edge"))return edgeTest();
     Tick begin=GetTickCount64(),first=0;
@@ -70,7 +91,10 @@ int main(int argc,char** argv){
         auto now=GetTickCount64();
         mobile.poll(now);
         if(mobile.live){
-            if(!first)first=now;
+            if(!first){
+                first=now;
+                assert(!hasInput(mobile.input));
+            }
             if(!mobile.input.buttons&&mobile.input.axes[0]==0)neutral=true;
             if(mobile.input.has(A)&&mobile.input.has(ZR)&&mobile.input.axes[0]>.7&&
                 mobile.input.axes[3]<-.6&&mobile.mode==Xbox)active=true;
@@ -90,6 +114,7 @@ int main(int argc,char** argv){
                 assert(mobile.last==prev&&mobile.input.has(A));
             }
         }else if(first){
+            printf("neutral %d active %d released %u %.2f\n",neutral,active,mobile.input.buttons,mobile.input.axes[0]);fflush(stdout);
             assert(neutral&&active&&mobile.input.buttons==0&&mobile.input.axes[0]==0);
             puts("OK Android Java to Windows CNG: pairing, buttons, axes, mode, replay, invalid MAC, timeout");
             return 0;

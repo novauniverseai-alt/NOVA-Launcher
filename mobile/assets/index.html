@@ -73,11 +73,17 @@ svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke
 .primary{background:var(--accent);color:#100f21}
 .full{width:100%;margin-top:12px}
 .note{color:#b6bdd9;line-height:1.45;margin:2px 0 10px;font-size:.95em}
-#stateText{color:var(--mint);margin:9px 0 0}
+#stateText{color:var(--mint);margin:9px 0 0;min-height:1.2em}
+#status{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pairTabs{display:flex;background:#0a0e20;padding:4px;border-radius:14px;margin-bottom:10px}
+.pairTabs button{background:none;flex:1;padding:.56em .3em;color:#b4bad5}
+.pairTabs [aria-pressed=true]{color:#101926;background:var(--mint)}
+#how{min-height:2.8em}
+@media(max-height:380px){.sheet header{padding:6px 12px}#content{padding:9px 14px}.row{margin-top:7px}.row input,.row button{padding:.58em .8em}}
 #choices{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 #choices button{padding:12px 2px;font-size:.96em}
 #choices button.selected{background:var(--accent);color:#141529}
-#pin{font-family:monospace;text-transform:uppercase}
+#pin{font-family:monospace;text-transform:uppercase;letter-spacing:.32em;text-align:center;font-weight:bold}
 #notice{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:20px;background:#342f57;color:white;z-index:20;font-size:14px;pointer-events:none}
 </style>
 <body><div id="sky"></div>
@@ -256,21 +262,40 @@ function connection(text,delay){
  currentStatus=text;$('#status').textContent=text
  $('#connect').classList.toggle('online',delay>=0);$('#lag').textContent=delay>=0?delay+' мс':''
  if($('#stateText'))$('#stateText').textContent=text
+ if(delay>=0&&$('#pin'))$('#pin').value=''
  if(delay>=0&&connecting){connecting=false;dismiss()}
 }
 function pair(){
- sheet('Подключение к ПК',`<p class="note">Включи USB-модем на телефоне. На ПК открой Bridge → Телефон, выбери сеть USB и включи приём.</p>
- <div class="row"><label for="ip">IP компьютера</label><input id="ip" type="text" inputmode="text" autocomplete="off" placeholder="192.168.42.10" maxlength="15"></div>
- <div class="row"><label for="pin">Код Bridge</label><input id="pin" type="text" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="XXXXX XXXXX XXXXX XXXXX" maxlength="26"></div>
- <div id="stateText"></div><div class="row"><button id="stop">Отключить</button><button class="primary" id="pair">Подключить</button></div>`)
- $('#ip').value=prefs.ip;$('#stateText').textContent=currentStatus
- $('#stop').onclick=()=>{connecting=false;if(device)device.disconnect();connection('Отключено',-1)}
+ sheet('Подключение к ПК',`<div class="pairTabs"><button id="wifi">Wi-Fi · по коду</button><button id="manual">По IP · Wi-Fi / USB</button></div>
+ <p id="how" class="note"></p>
+ <div class="row" id="ipRow"><label for="ip">IP компьютера</label><input id="ip" type="text" inputmode="text" autocomplete="off" placeholder="192.168.1.10" maxlength="15"></div>
+ <div class="row"><label for="pin">Код Bridge</label><input id="pin" type="text" autocapitalize="characters" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="XXXXX" maxlength="5"></div>
+ <div id="stateText" role="status"></div><div class="row"><button id="stop">Отключить</button><button class="primary" id="pair">Подключить</button></div>`)
+ $('#ip').value=prefs.ip||'';$('#stateText').textContent=currentStatus
+ function method(manual){
+  $('#ipRow').hidden=!manual
+  $('#manual').setAttribute('aria-pressed',String(manual))
+  $('#wifi').setAttribute('aria-pressed',String(!manual))
+  $('#how').textContent=manual?'Выбери в Bridge адрес домашней сети или USB-модема. Введи IP компьютера и текущий код.':
+   'Подключи телефон и ПК к одному роутеру. В Bridge 3.2 → Телефон выбери домашнюю сеть и включи приём.'
+ }
+ method(!!prefs.manual)
+ $('#wifi').onclick=()=>method(false)
+ $('#manual').onclick=()=>method(true)
+ $('#stop').onclick=()=>{connecting=false;if(device)device.disconnect();connection('Отключено',-1);$('#pin').value=''}
  $('#pair').onclick=()=>{
-  const ip=$('#ip').value.trim().replace(/,/g,'.'),pin=$('#pin').value.toUpperCase().replace(/[\s-]/g,'')
-  if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)||ip.split('.').some(x=>+x>255))return notify('Проверь IP компьютера')
-  if(!/^[A-HJ-NP-Z2-9]{20}$/.test(pin))return notify('Код содержит 20 символов без I, O, 0 и 1')
+  const manual=!$('#ipRow').hidden
+  const ip=manual?$('#ip').value.trim().replace(/,/g,'.'):''
+  const pin=$('#pin').value.toUpperCase().replace(/[\s-]/g,'')
+  if(manual&&(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)||ip.split('.').some(x=>+x>255)))return notify('Проверь IP компьютера')
+  if(manual){
+   const [a,b]=ip.split('.').map(Number)
+   if(!(a===10||a===192&&b===168||a===172&&b>=16&&b<=31))return notify('Введи локальный IPv4 с вкладки «Телефон»')
+  }
+  if(!/^[A-HJ-NP-Z2-9]{5}$/.test(pin))return notify('Введи 5 символов латиницей и цифрами без I, O, 0 и 1')
   if(!device)return notify('Открой приложение NOVA Pad на Android')
-  prefs.ip=ip;save();connecting=true;device.connect(ip,pin)
+  if(manual)prefs.ip=ip
+  prefs.manual=manual;save();connecting=true;device.connect(ip,pin)
  }
 }
 function tilt(value){if(cfg.mode===4&&!editing&&$('#overlay').hidden)angle=angle*.65+.35*Math.max(-1,Math.min(1,value/5))}

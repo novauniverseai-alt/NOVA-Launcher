@@ -7,11 +7,21 @@ import java.security.*;
 import java.util.Arrays;
 import java.util.ArrayDeque;
 import javax.crypto.Mac;
+import javax.crypto.KeyAgreement;
+import java.security.interfaces.ECPublicKey;
+import java.security.spec.*;
+import java.math.BigInteger;
 import javax.crypto.spec.SecretKeySpec;
 
 // Shared by the Android app and the desktop protocol test.
 public final class PadLink extends Thread {
     public interface Listener { void status(String text,int delay); }
+    // Android may prefer mobile data even when a local Wi-Fi link is up.
+    public interface Route {
+        void bind(DatagramSocket socket, InetAddress target) throws java.io.IOException;
+        AutoCloseable discovery();
+    }
+    private final Route route;
     private final String host,code;
     private final Listener listener;
     private volatile boolean stopped;
@@ -23,6 +33,59 @@ public final class PadLink extends Thread {
     private boolean waitLeft,waitRight;
     private long holdUntil;
     private Mac mac;
+    private String mark;
+    private volatile KeyPair keys;
+    public void resumeKeys(PadLink previous){
+        if(previous!=null&&code.equals(previous.code)&&host.equals(previous.host))keys=previous.keys;
+    }
+    private static void coordinate(byte[] dest,int offset,BigInteger n){
+        byte[] bytes=n.toByteArray();
+        int len=Math.min(bytes.length,32);
+        System.arraycopy(bytes,bytes.length-len,dest,offset+32-len,len);
+    }
+    private boolean matchesId(byte[] bytes){
+        for(int i=0;i<5;i++)if(bytes[4+i]!=code.charAt(i))return false;
+        return true;
+    }
+    private boolean pair() throws Exception {
+        if(keys==null){
+            KeyPairGenerator generator=KeyPairGenerator.getInstance("EC");
+            generator.initialize(new ECGenParameterSpec("secp256r1"));
+            keys=generator.generateKeyPair();
+        }
+        ECPublicKey pub=(ECPublicKey)keys.getPublic();
+        byte[] hello=new byte[73];
+        System.arraycopy(("NP2P"+code).getBytes(StandardCharsets.US_ASCII),0,hello,0,9);
+        coordinate(hello,9,pub.getW().getAffineX());
+        coordinate(hello,41,pub.getW().getAffineY());
+        DatagramPacket reply=new DatagramPacket(new byte[80],80);
+        socket.setSoTimeout(750);
+        for(int i=0;i<8&&!stopped;i++){
+            socket.send(new DatagramPacket(hello,hello.length));
+            reply.setLength(80);
+            try{socket.receive(reply);}catch(SocketTimeoutException ex){continue;}
+            byte[] data=reply.getData();
+            if(reply.getLength()!=73||data[0]!='N'||data[1]!='P'||data[2]!='2'||data[3]!='K'||!matchesId(data))continue;
+            ECPoint point=new ECPoint(new BigInteger(1,Arrays.copyOfRange(data,9,41)),
+                                      new BigInteger(1,Arrays.copyOfRange(data,41,73)));
+            PublicKey pc=KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(point,pub.getParams()));
+            KeyAgreement session=KeyAgreement.getInstance("ECDH");
+            session.init(keys.getPrivate());session.doPhase(pc,true);
+            byte[] key=MessageDigest.getInstance("SHA-256").digest(session.generateSecret());
+            mac=Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key,"HmacSHA256"));
+            Arrays.fill(key,(byte)0);
+            byte[] digest=mac.doFinal("NOVA Pair".getBytes(StandardCharsets.US_ASCII));
+            StringBuilder text=new StringBuilder();
+            for(int j=0;j<6;j++){
+                if(j==3)text.append(' ');
+                text.append(String.format(java.util.Locale.ROOT,"%02X",digest[j]&255));
+            }
+            mark=text.toString();
+            return true;
+        }
+        return false;
+    }
     private final SecureRandom random=new SecureRandom();
     private static final int PORT=38479;
     private static long now(){return System.nanoTime()/1000000;}
@@ -36,7 +99,11 @@ public final class PadLink extends Thread {
         }
     }
     public PadLink(String host,String code,Listener listener){
+        this(host,code,listener,null);
+    }
+    public PadLink(String host,String code,Listener listener,Route route){
         super("NOVA Pad");
+        this.route=route;
         this.host=host;this.code=code;this.listener=listener;
         setDaemon(true);
     }
@@ -107,6 +174,11 @@ public final class PadLink extends Thread {
         if(!result.isSiteLocalAddress()&&!result.isLoopbackAddress())throw new IllegalArgumentException();
         return result;
     }
+    static boolean sameNetwork(InetAddress local,InetAddress target,int prefix){
+        if(prefix<1||prefix>32||!(local instanceof Inet4Address)||!(target instanceof Inet4Address))return false;
+        int diff=ByteBuffer.wrap(local.getAddress()).getInt()^ByteBuffer.wrap(target.getAddress()).getInt();
+        return (diff>>>(32-prefix))==0;
+    }
     private void send(ByteBuffer b) throws Exception {
         int n=b.position();
         mac.update(b.array(),0,n);
@@ -123,23 +195,66 @@ public final class PadLink extends Thread {
         if(!MessageDigest.isEqual(Arrays.copyOf(mac.doFinal(),16),Arrays.copyOfRange(data,size,size+16)))return false;
         return Arrays.equals(challenge,Arrays.copyOfRange(data,4,16));
     }
+    private InetAddress discover() throws Exception {
+        listener.status("Ищу ПК в локальной сети…",-1);
+        try(DatagramSocket s=new DatagramSocket(null);
+            AutoCloseable lock=route==null?null:route.discovery()){
+            socket=s;
+            s.bind(new InetSocketAddress(PORT+1));
+            s.setSoTimeout(1100);
+            long start=now();
+            DatagramPacket packet=new DatagramPacket(new byte[80],80);
+            boolean seen=false,reported=false;
+            while(!stopped){
+                if(!reported&&now()-start>=3500){
+                    listener.status(seen?"Код не совпал · сверьте с Bridge":"ПК не найден · укажите IP вручную",-1);
+                    reported=true;
+                }
+                packet.setLength(80);
+                try{s.receive(packet);}catch(SocketTimeoutException e){continue;}
+                InetAddress source=packet.getAddress();
+                byte[] b=packet.getData();
+                if(packet.getPort()!=PORT||packet.getLength()!=9||!(source instanceof Inet4Address)
+                    ||(!source.isSiteLocalAddress()&&!source.isLoopbackAddress())
+                    ||b[0]!='N'||b[1]!='P'||b[2]!='2'||b[3]!='B')continue;
+                if(matchesId(b))return source;
+                if(!seen&&reported)listener.status("Код не совпал · сверьте с Bridge",-1);
+                seen=true;
+            }
+            throw new InterruptedException();
+        }
+    }
     public void run(){
         try {
-            InetAddress address=local(host);
-            if(!code.matches("[A-HJ-NP-Z2-9]{20}"))throw new IllegalArgumentException();
-            mac=Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(code.getBytes(StandardCharsets.US_ASCII),"HmacSHA256"));
+            InetAddress manual=host.isEmpty()?null:local(host);
+            if(!code.matches("[A-HJ-NP-Z2-9]{5}"))throw new IllegalArgumentException();
+
             while(!stopped){
-                try(DatagramSocket s=new DatagramSocket()){
-                    socket=s;
-                    s.connect(address,PORT);
-                    exchange();
+                try{
+                    InetAddress address=manual==null?discover():manual;
+                    if(stopped)return;
+                    try(DatagramSocket s=new DatagramSocket()){
+                        socket=s;
+                        if(route!=null)route.bind(s,address);
+                        s.connect(address,PORT);
+                        listener.status("Подключение к "+address.getHostAddress(),-1);
+                        if(pair())exchange();
+                        else if(!stopped){
+                            listener.status("Нет ответа · проверьте код и Bridge 3.2",-1);
+                            Thread.sleep(1800);
+                        }
+                    }
                 }catch(java.io.IOException e){
-                    if(!stopped){listener.status("Нет связи · повтор…",-1);Thread.sleep(850);}
+                    if(!stopped){
+                        listener.status(e instanceof BindException?"Поиск недоступен · введите IP":
+                            "Нет связи · проверьте сеть и приём на ПК",-1);
+                        Thread.sleep(1200);
+                    }
                 }
             }
         }catch(InterruptedException ignored){
-        }catch(Exception e){if(!stopped)listener.status("Проверьте IP и код",-1);}
+        }catch(SecurityException e){if(!stopped)listener.status("Разрешите доступ к локальной сети",-1);}
+        catch(Exception e){if(!stopped)listener.status("Проверьте адрес и код Bridge",-1);}
     }
     private void exchange() throws Exception {
         byte[] hello=new byte[12],nonce=new byte[12];
@@ -147,7 +262,8 @@ public final class PadLink extends Thread {
         long[] sent=new long[256];
         int tries=0;
         while(!stopped){
-            listener.status(tries++<3?"Подключение…":"Проверьте IP, код и USB",-1);
+            if(tries==0)listener.status("Сверьте на ПК и разрешите · "+mark,-1);
+            if(++tries>90)return;
             random.nextBytes(hello);
             send(packet('H').put(hello));
             socket.setSoTimeout(650);

@@ -10,9 +10,33 @@ public class TestLink {
     }
     public static void main(String[] args)throws Exception{
         String secret=new String(Files.readAllBytes(Paths.get("test.code")),"US-ASCII");
-        PadLink link=new PadLink("127.0.0.1",secret,(s,d)->{ if(d>=0) gotAck=true; });
+        boolean wifi=args.length>0&&args[0].equals("--wifi");
+        if(wifi){
+            java.util.concurrent.CountDownLatch wrong=new java.util.concurrent.CountDownLatch(1);
+            String other=(secret.startsWith("A")?"B":"A")+secret.substring(1);
+            PadLink bad=new PadLink("",other,(s,d)->{
+                if(d>=0)gotAck=true;
+                if(s.contains("Код не совпал"))wrong.countDown();
+            });
+            bad.start();
+            if(!wrong.await(7,java.util.concurrent.TimeUnit.SECONDS)||gotAck)
+                throw new AssertionError("Missing incorrect code diagnostic");
+            bad.shutdown();bad.join(1000);
+            if(bad.isAlive())throw new AssertionError("Discovery socket not released");
+            System.out.println("OK incorrect code diagnostic and discovery cancellation");
+            args=new String[0];
+        }
+        if(!PadLink.sameNetwork(PadLink.local("192.168.1.44"),PadLink.local("192.168.1.2"),24)
+            ||PadLink.sameNetwork(PadLink.local("192.168.3.1"),PadLink.local("192.168.1.2"),24))
+            throw new AssertionError("Incorrect Wi-Fi route");
+        PadLink link=new PadLink(wifi?"":"127.0.0.1",secret,(s,d)->{
+            if(s.startsWith("Сверьте"))try{
+                Files.write(Paths.get("test.mark"),s.substring(s.length()-13).getBytes("US-ASCII"));
+            }catch(Exception e){throw new AssertionError(e);}
+            if(d>=0)gotAck=true;
+        });
         link.start();
-        for(int i=0;i<180&&!gotAck;i++)Thread.sleep(25);
+        for(int i=0;i<360&&!gotAck;i++)Thread.sleep(25);
         if(!gotAck)throw new AssertionError("No ACK");
         if(args.length==1&&args[0].equals("--edge")){
             hold(link,0,12);

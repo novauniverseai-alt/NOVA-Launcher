@@ -85,10 +85,10 @@ struct Panel {
     }
     void phone(){
         bool on=mobile.enabled();
-        drawText(42,93,448,45,L"NOVA Pad   /   Android",ink,3);
+        drawText(42,93,448,45,L"NOVA Pad   /   Wi-Fi + USB",ink,3);
         drawText(535,99,315,32,mobile.live?L"Телефон подключён":on?L"Ожидание телефона":L"Приём выключен",mobile.live?mint:gold,1,true);
-        drawText(42,147,796,26,L"1. Подключите телефон по USB и включите USB-модем в настройках Android.",soft);
-        drawText(42,180,800,26,L"2. Выберите сеть USB (RNDIS) и включите приём только в доверенной сети.",soft);
+        drawText(42,147,796,26,L"1. Подключите ПК и телефон к одному роутеру или включите USB-модем.",soft);
+        drawText(42,180,800,26,L"2. Нажмите на адрес для смены сети. Для Wi-Fi выберите Wi-Fi или Ethernet.",soft);
         Str ip=mobile.adapters.empty()?L"Нет частной сети":mobile.adapters[mobile.index].ip;
         if(!mobile.adapters.empty())ip+=L"   /   "+mobile.adapters[mobile.index].name;
         btn(42,224,563,44,ip,[this]{
@@ -96,9 +96,13 @@ struct Panel {
             else if(!mobile.adapters.empty())mobile.index=(mobile.index+1)%mobile.adapters.size();
         });
         btn(618,224,218,44,L"Обновить список",[this]{if(!mobile.enabled())mobile.scan();else say(L"Сначала выключите приём");});
-        drawText(42,286,798,30,L"3. Введите IP и код в NOVA Pad. Телефон сможет управлять этим ПК.",soft);
+        drawText(42,286,798,30,mobile.status(),on&&!mobile.live?gold:soft,0);
         box(42,326,794,64,bg,15);
-        drawText(58,330,760,56,on?(mobile.live?L"Подключено. Сверните Bridge для игры":mobile.code()):L"Код появится после включения приёма",on?mint:soft,on?3:1,true);
+        if(on&&!mobile.approved&&!mobile.check.empty()){
+            auto mark=mobile.check;
+            drawText(54,330,450,56,mark,mint,3,true);
+            btn(510,335,310,46,L"Совпадает · Разрешить",[mark]{mobile.approve(mark);},true);
+        }else drawText(58,330,760,56,on?(mobile.live?L"Сверните Bridge для игры":mobile.code()):L"Код появится после включения приёма",on?mint:soft,on?3:1,true);
         btn(42,411,390,46,on?L"Отключить и сбросить код":L"Включить приём",[this]{
             if(mobile.enabled()){mobile.stop();engine.reset();}
             else if(!mobile.start())say(L"Не удалось открыть UDP 38479. Проверьте адрес сети.");
@@ -250,7 +254,7 @@ struct Panel {
         drawText(38,418,805,36,L"Шаблон заменяет клавиши текущего профиля. Другие профили сохраняются.",gold,0);
     }
     void system(){
-        drawText(37,98,812,34,L"Windows 7 SP1   /   "+Str(sizeof(void*)==8?L"x64":L"x86")+L"     •     SDL 2.30.12     •     Bridge 3.0",ink,2);
+        drawText(37,98,812,34,L"Windows 7 SP1   /   "+Str(sizeof(void*)==8?L"x64":L"x86")+L"     •     SDL 2.30.12     •     Bridge 3.2",ink,2);
         btn(37,148,391,44,boot?L"Автозапуск включён":L"Запускать при входе в Windows",[this]{boot=autorun(!boot);},boot);
         btn(447,148,395,44,L"Выбрать NOVA.cmd…",[this]{
             Str path=choose(true);
@@ -294,7 +298,7 @@ struct Panel {
                 case 0:overview();break;case 1:buttons();break;case 2:sticks();break;
                 case 3:profiles();break;case 4:system();break;case 5:phone();break;
             }
-            drawText(27,493,660,40,GetTickCount64()<until?hint:tab==5?Str(L"При обрыве связи кнопки отпускаются через 300 мс"):(profile.empty()?L"Общие настройки":base(profile))+Str(L"    /    Сохранение автоматически"),soft,0);
+            drawText(27,493,660,40,GetTickCount64()<until?hint:tab==5?Str(L"Поиск ПК по коду • Если поиск не сработал, введите IP вручную."):(profile.empty()?L"Общие настройки":base(profile))+Str(L"    /    Сохранение автоматически"),soft,0);
             btn(700,493,165,39,L"Свернуть в трей",[this]{hide();});
         }
         RECT rc;GetClientRect(win,&rc);SetStretchBltMode(target,HALFTONE);

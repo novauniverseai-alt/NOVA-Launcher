@@ -6,6 +6,14 @@ import android.graphics.Color;
 import android.view.*;
 import android.webkit.*;
 import android.hardware.*;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.io.*;
 import org.json.JSONObject;
 
@@ -13,6 +21,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private WebView screen;
     private SensorManager sensors;
     private volatile PadLink link;
+    private PadLink previous;
     private boolean running;
     private String host="",code="";
     private int rotation;
@@ -45,25 +54,51 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void js(String script){if(screen!=null)screen.evaluateJavascript(script,null);}
     private void stop(){
         PadLink old=link;link=null;
-        if(old!=null)old.shutdown();
+        if(old!=null){old.shutdown();previous=old;}
     }
+    private final PadLink.Route route=new PadLink.Route(){
+        @Override public AutoCloseable discovery(){
+            WifiManager wifi=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
+            if(wifi==null)return null;
+            WifiManager.MulticastLock lock=wifi.createMulticastLock("nova.pad.discovery");
+            try{lock.acquire();}catch(SecurityException denied){return null;}
+            return ()->{if(lock.isHeld())lock.release();};
+        }
+        @Override public void bind(DatagramSocket socket,InetAddress target) throws IOException{
+            ConnectivityManager manager=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+            if(manager==null)return;
+            for(Network network:manager.getAllNetworks()){
+                NetworkCapabilities caps=manager.getNetworkCapabilities(network);
+                if(caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        ||caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))continue;
+                LinkProperties props=manager.getLinkProperties(network);
+                if(props==null)continue;
+                for(LinkAddress link:props.getLinkAddresses()){
+                    if(PadLink.sameNetwork(link.getAddress(),target,link.getPrefixLength())){
+                        network.bindSocket(socket);return;
+                    }
+                }
+            }
+            // A USB tether or Android hotspot uses the system's local route.
+        }
+    };
     private void start(){
         stop();
-        if(!running||host.isEmpty())return;
+        if(!running||code.isEmpty())return;
         PadLink next=new PadLink(host,code,new PadLink.Listener(){
             public void status(final String text,final int delay){
                 final Thread sender=Thread.currentThread();
                 runOnUiThread(()->{if(sender==link)js("connection("+JSONObject.quote(text)+","+delay+")");});
             }
-        });
-        link=next;next.start();
+        },route);
+        next.resumeKeys(previous);previous=null;link=next;next.start();
     }
     public class Controls {
         @JavascriptInterface public void connect(String ip,String pin){
             runOnUiThread(()->{host=ip;code=pin;start();});
         }
         @JavascriptInterface public void disconnect(){
-            runOnUiThread(()->{host=code="";stop();js("connection('Отключено',-1)");});
+            runOnUiThread(()->{host=code="";stop();previous=null;js("connection('Отключено',-1)");});
         }
         @JavascriptInterface public void input(int buttons,int x,int y,int u,int v,int mode){
             PadLink target=link;

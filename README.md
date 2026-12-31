@@ -8,7 +8,7 @@
 
 ## Первый запуск
 
-1. Скачайте [**NOVA-0.22-Win7.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-0.22-Win7.zip). В него уже входят Python, Qt и SDL2. Автоматический архив GitHub «Source code» содержит только исходники.
+1. Скачайте [**NOVA-0.22.1-Win7.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22.1/NOVA-0.22.1-Win7.zip). В него уже входят Python, Qt и SDL2. Автоматический архив GitHub «Source code» содержит только исходники.
 2. Распакуйте архив целиком в отдельную папку. Откройте `NOVA7` и запустите `NOVA+Bridge.cmd` для Pro Controller и NOVA Pad или `NOVA.cmd` без Bridge. При проблемах попробуйте `Safe.cmd`.
 3. Нажмите **F4** и выберите «Добавить игру» или «Добавить сайт». В пустой библиотеке нажмите **↓** и выберите одну из шести бесплатных игр. **Enter** откроет её в магазине. Полный каталог доступен по **F5**.
 
@@ -40,15 +40,21 @@ NOVA использует отдельно установленный [LDPlayer]
 
 ![Сенсорный геймпад NOVA Pad](docs/nova-pad.png)
 
-Установите [**NOVA-Pad-1.0.1.apk**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-Pad-1.0.1.apk) на Android 7+ с актуальным WebView. Подключите телефон кабелем передачи данных и включите USB-модем. Завершите старый Bridge в трее. На ПК откройте **F4 → Геймпады → NOVA Pad** или `Bridge/NOVA-Pad.cmd` из архива [**NOVA-Bridge-3.0-Win7.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-Bridge-3.0-Win7.zip). Выберите частный адрес USB-адаптера, включите приём и введите показанные IP и код на телефоне. Сверните Bridge для игры.
+Для игры по Wi-Fi установите [**NOVA-Pad-1.2.0.apk**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22.1/NOVA-Pad-1.2.0.apk) на Android 7+ и распакуйте [**NOVA-Bridge-3.2-Win7.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22.1/NOVA-Bridge-3.2-Win7.zip) на ПК. Оба файла также доступны в комплекте [**NOVA-Pad-1.2.0-Win7-Kit.zip**](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22.1/NOVA-Pad-1.2.0-Win7-Kit.zip).
+
+1. Подключите оба устройства к одному домашнему роутеру. ПК можно подключить по Ethernet.
+2. Завершите старый Bridge в трее. Откройте **F4 → Геймпады → NOVA Pad** в обновлённом лаунчере или запустите `Bridge/NOVA-Pad.cmd`. На вкладке «Телефон» выберите локальный адрес ПК и включите приём.
+3. На телефоне нажмите **Подключить → Wi-Fi · по коду**. Введите пять символов из Bridge. Сверьте отметки на телефоне и ПК. Если они одинаковые, нажмите **Совпадает · Разрешить** на ПК. Сверните Bridge для игры.
+
+Если роутер блокирует поиск, выберите **По IP · Wi-Fi / USB** и введите адрес ПК из Bridge. Этот способ также работает с USB-модемом и адаптером RNDIS. При проблемах прочитайте сообщение над кодом в Bridge и [инструкцию по подключению](README.txt).
 
 Карандаш открывает редактор. Нажатие меняет назначение или размер кнопки, перетаскивание меняет положение. Доступны три профиля. Для управления мышью и клавиатурой достаточно Bridge. Для режима Xbox и руля нужен ViGEmBus. [Инструкция](README.txt) · [Сборка Android и тесты](mobile/README.md)
 
-[Скачать приложение и Bridge одним архивом](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-Pad-1.0.1-Win7-Kit.zip)
+[Скачать приложение и Bridge одним архивом](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22.1/NOVA-Pad-1.2.0-Win7-Kit.zip)
 
 ## Pro Controller и Windows 7
 
-[Скачать Bridge 3.0 отдельно](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22/NOVA-Bridge-3.0-Win7.zip) · [Описание выпуска и исходники](https://github.com/novauniverseai-alt/NOVA-Launcher/releases/tag/v0.22)
+[Скачать Bridge 3.2 отдельно](https://raw.githubusercontent.com/novauniverseai-alt/NOVA-Launcher/downloads-v0.22.1/NOVA-Bridge-3.2-Win7.zip) · [Описание выпуска и исходники](https://github.com/novauniverseai-alt/NOVA-Launcher/releases/tag/v0.22.1)
 
 Закройте предыдущую версию Bridge в трее и откройте `NOVA+Bridge.cmd`. Щёлкните по геймпаду и проверьте кнопки и стики. Зелёный статус появляется после первого ввода. При отсутствии реакции нажмите «Переподключить геймпад» и проверьте `%LOCALAPPDATA%\NOVA\controller.log`. Настройки и калибровки NOVA хранятся на компьютере.
 
@@ -106,4 +112,4 @@ python nova.py
 
 ## Лицензирование
 
-Исходный код NOVA 0.22 распространяется по [GNU GPL v3](COPYING), как указано в [документации сборки](README.txt). Файл [LICENSE](LICENSE) с текстом Apache 2.0 сохранён из начального коммита репозитория. К сторонним компонентам применяются их собственные лицензии.
+Исходный код NOVA 0.22.1 распространяется по [GNU GPL v3](COPYING), как указано в [документации сборки](README.txt). Файл [LICENSE](LICENSE) с текстом Apache 2.0 сохранён из начального коммита репозитория. К сторонним компонентам применяются их собственные лицензии.

@@ -942,10 +942,10 @@ function drivers(initial='auto'){
 function controls(){
  show('Геймпады')
  if(!state.safe)choice('Драйвер Xbox 360   ·   ViGEmBus  ›',()=>drivers())
- if(!state.safe)choice('NOVA Pad   ·   Мобильный геймпад  ›',async()=>{
+ if(!state.safe)choice('NOVA Pad   ·   Wi-Fi или USB  ›',async()=>{
   if(await call('mobilePad'))closeDialog()
  })
- const startBridge=choice('Запустить Bridge 3.0',()=>call('bridgeStart'))
+ const startBridge=choice('Запустить Bridge 3.2',()=>call('bridgeStart'))
  startBridge.hidden=true
  const report=note('Поиск устройств…')
  report.className='padStatus'
@@ -1537,7 +1537,7 @@ async function saves(id){
  choice('Назад',()=>edit(g))
 }
 function health(){
- show('Обслуживание · 0.22'+(state.safe?' · Безопасный режим':''))
+ show('Обслуживание · 0.22.1'+(state.safe?' · Безопасный режим':''))
  dialog.className='maintenance'
  const report=note('Безопасный запуск — Safe.cmd. Перед откатом восстановите библиотеку старой версии по инструкции в README.txt.')
  report.style.whiteSpace='pre-wrap';report.style.overflowWrap='anywhere'

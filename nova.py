@@ -124,7 +124,7 @@ class Library:
                 self.path.write_text(json.dumps(self.state),'utf8')
                 (directory/'repair.log').write_text('Восстановлена предыдущая копия библиотеки','utf8')
             before=directory/'library-before-0.16.json'
-            if self.state.get('version') not in ('0.16','0.17','0.18','0.19','0.20','0.21','0.22') and not before.exists():
+            if self.state.get('version') not in ('0.16','0.17','0.18','0.19','0.20','0.21','0.22','0.22.1') and not before.exists():
                 import shutil
                 shutil.copyfile(self.path,before)
             original=directory/'library-before-0.13.json'
@@ -168,7 +168,7 @@ class Library:
         self.clock=None
 
     def _commit(self, **changes):
-        updated = {**self.state, **changes, 'version':'0.22'}
+        updated = {**self.state, **changes, 'version':'0.22.1'}
         if 'others' not in changes:
             before=self.state['games']+list(self.state.get('owned',{}).values())
             after=updated['games']+list(updated.get('owned',{}).values())

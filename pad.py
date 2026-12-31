@@ -300,7 +300,7 @@ def poll_devices(win,api):
                 flags=bridge.flags if via_bridge else 0
                 health=pad_status(p,keys,axes,raw,ready,prefs['pad'],flags)
                 if now>=report:
-                    source='Android · USB-сеть' if flags&64 else 'Bridge · HID' if flags&16 else 'Bridge · SDL' if via_bridge else 'SDL'
+                    source='Android · локальная сеть' if flags&64 else 'Bridge · HID' if flags&16 else 'Bridge · SDL' if via_bridge else 'SDL'
                     status.append(dict(name=p['name'],health=health,source=source,keys=sorted(keys),axes=axes,layout=layout,kind=p['kind'],
                                        raw=raw,model=p['model'],instance=instance,slot=index if ready else None,
                                        mapping=mapping,battery=-1 if via_bridge else s.SDL_JoystickCurrentPowerLevel(p['joy'])))
